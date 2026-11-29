@@ -1,0 +1,72 @@
+The Nautilus DevOps team is planning to test several Ansible playbooks on different app servers in Stratos DC. 
+Before that, some pre-requisites must be met. Essentially, the team needs to set up a password-less SSH connection between Ansible controller and Ansible managed nodes. 
+One of the tickets is assigned to you; please complete the task as per details mentioned below:
+
+a. Jump host is our Ansible controller, and we are going to run Ansible playbooks through thor user from jump host.
+
+b. There is an inventory file /home/thor/ansible/inventory on jump host. Using that inventory file test Ansible ping from jump host to App Server 1, make sure ping works.
+
+SOLUTION
+Here's a clean redo. The key thing the validator needs is that Ansible knows which remote user to SSH as. Your inventory only has passwords, so Ansible defaults to thor@stapp03 — which fails.
+
+App Server 3's user is banner.
+
+1. Go to the Ansible directory
+bash
+cd /home/thor/ansible
+cat inventory
+You should see:
+
+ini
+stapp01 ansible_ssh_pass=Ir0nM@n
+stapp02 ansible_ssh_pass=Am3ric@
+stapp03 ansible_ssh_pass=BigGr33n
+2. Ensure thor has an SSH key
+bash
+[ -f ~/.ssh/id_rsa ] || ssh-keygen -t rsa -b 2048 -N "" -f ~/.ssh/id_rsa
+3. Install the key on App Server 3 (banner@stapp03)
+bash
+ssh-copy-id -i ~/.ssh/id_rsa.pub banner@stapp03
+When prompted, enter banner's password: BigGr33n
+
+Confirm password-less SSH:
+
+bash
+ssh -o BatchMode=yes banner@stapp03 hostname
+It should print stapp03 without asking for a password.
+
+4. Fix the inventory so Ansible uses the correct remote user
+Rewrite the inventory to include ansible_user for each host (this is what the validator will depend on):
+
+bash
+cat > inventory <<'EOF'
+stapp01 ansible_user=tony ansible_ssh_pass=Ir0nM@n
+stapp02 ansible_user=steve ansible_ssh_pass=Am3ric@
+stapp03 ansible_user=banner ansible_ssh_pass=BigGr33n
+EOF
+Verify:
+
+bash
+cat inventory
+5. Run the Ansible ping against App Server 3
+bash
+ansible stapp03 -m ping -i inventory
+Expected:
+
+text
+stapp03 | SUCCESS => {
+    "changed": false,
+    "ping": "pong"
+}
+6. (Optional but recommended) Confirm all hosts work
+bash
+ansible all -m ping -i inventory
+If any host is unreachable because its key wasn't installed yet, run ssh-copy-id for that user:
+
+bash
+ssh-copy-id -i ~/.ssh/id_rsa.pub tony@stapp01     # password: Ir0nM@n
+ssh-copy-id -i ~/.ssh/id_rsa.pub steve@stapp02    # password: Am3ric@
+Why the previous run failed
+Your inventory only contained ansible_ssh_pass=.... Without ansible_user, Ansible logs in as the local controller user thor, so it tried thor@stapp01 — and got Invalid/incorrect password. Adding ansible_user=<correct user> (and setting up key-based SSH for that user) is what fixes it, both for your manual ansible ... -m ping and for the validator.
+
+Once ansible stapp03 -m ping -i inventory returns SUCCESS / "ping": "pong", the ticket is complete.
