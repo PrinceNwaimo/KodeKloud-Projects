@@ -1,0 +1,67 @@
+The Nautilus DevOps team has some data on each app server in Stratos DC that they want to copy to a different location. 
+However, they want to create an archive of the data first, then they want to copy the same to a different location on the respective app server. 
+Additionally, there are some specific requirements for each server. Perform the task using Ansible playbook as per requirements mentioned below:
+
+Create a playbook named playbook.yml under /home/thor/ansible directory on jump host, an inventory file is already placed under /home/thor/ansible/ directory on Jump Server itself.
+
+Create an archive demo.tar.gz (make sure archive format is tar.gz) of /usr/src/finance/ directory ( present on each app server ) and copy it to /opt/finance/ directory on all app servers. 
+The user and group owner of archive demo.tar.gz should be tony for App Server 1, steve for App Server 2 and banner for App Server 3.
+
+Note: Validation will try to run playbook using command ansible-playbook -i inventory playbook.yml so please make sure playbook works this way, without passing any extra arguments.
+
+SOLUTION
+Create the playbook as below. It assumes the existing inventory at /home/thor/ansible/inventory defines the three app servers and their SSH users/passwords (standard Stratos: tony@stapp01, steve@stapp02, banner@stapp03).
+
+1. Create /home/thor/ansible/playbook.yml
+bash
+cd /home/thor/ansible
+
+cat > playbook.yml <<'EOF'
+---
+- name: Archive finance data and copy it on app servers
+  hosts: all
+  become: true
+
+  vars:
+    archive_owner: "{{ 'tony' if inventory_hostname == 'stapp01' else ('steve' if inventory_hostname == 'stapp02' else 'banner') }}"
+    ansible_become_password: "{{ 'Ir0nM@n' if inventory_hostname == 'stapp01' else ('Am3ric@' if inventory_hostname == 'stapp02' else 'BigGr33n') }}"
+
+  tasks:
+    - name: Ensure /opt/finance directory exists
+      file:
+        path: /opt/finance
+        state: directory
+
+    - name: Create demo.tar.gz archive of /usr/src/finance
+      archive:
+        path: /usr/src/finance
+        dest: /opt/finance/demo.tar.gz
+        format: gz
+        owner: "{{ archive_owner }}"
+        group: "{{ archive_owner }}"
+        mode: '0644'
+EOF
+2. Run it exactly as the validator will
+bash
+cd /home/thor/ansible
+ansible-playbook -i inventory playbook.yml
+Expected recap:
+
+text
+PLAY RECAP *********************************************************************
+stapp01 : ok=3 changed=1 unreachable=0 failed=0 ...
+stapp02 : ok=3 changed=1 unreachable=0 failed=0 ...
+stapp03 : ok=3 changed=1 unreachable=0 failed=0 ...
+What the playbook does
+hosts: all runs against all hosts in the existing inventory.
+
+become: true allows writing to /opt/finance and setting ownership.
+
+archive with format: gz creates /opt/finance/demo.tar.gz from /usr/src/finance.
+
+archive_owner dynamically selects tony, steve, or banner based on the host, and sets both owner and group.
+
+ansible_become_password is set per host so sudo works even if the inventory only contains ansible_ssh_pass.
+
+If your inventory already contains the correct ansible_become_pass values, the playbook still works; the play-level values match the standard Stratos passwords.
+
