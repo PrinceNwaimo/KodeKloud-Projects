@@ -1,0 +1,734 @@
+QUESTION 1:
+To manage all servers within the stack using Ansible, the Nautilus DevOps team is planning to use a common sudo user among all servers. 
+Ansible will be able to use this to perform different tasks on each server. This is not finalized yet, but the team has decided to first perform testing. 
+The DevOps team has already installed Ansible on jump host using yum, and they now have the following requirement:
+On the jump host, please make the necessary changes so that Ansible can utilize john as the default SSH user for all hosts. 
+Ensure these adjustments are made within Ansible's default configuration without creating a new config file.
+
+Note: john is provided as a sample user and may not currently exist on the remote server. The goal is to modify the Ansible configuration as per the requirements.
+
+SOLUTION
+ How to Make the Change
+Open the file with a text editor (e.g., vi or nano) and locate the [defaults] section. Add or modify the remote_user directive:
+
+ini
+[defaults]
+remote_user = john
+You can also do this in one line with sed:
+
+bash
+sudo sed -i '/^\[defaults\]/a remote_user = john' /etc/ansible/ansible.cfg
+📋 Verification
+After saving, verify the change has taken effect:
+
+bash
+ansible-config dump | grep remote_user
+Expected output:
+
+text
+DEFAULT_REMOTE_USER(/etc/ansible/ansible.cfg) = john
+💡 Why This Works
+remote_user is the parameter that tells Ansible which SSH user to use by default when connecting to managed nodes.
+
+Placing it in the [defaults] section of the main configuration file applies it globally to all hosts and playbooks, unless overridden by inventory or playbook settings.
+
+Using /etc/ansible/ansible.cfg ensures you are editing the existing default configuration, exactly as requested.
+
+Use sudo sed to edit /etc/ansible/ansible.cfg directly. To remove the host_key_checking = False line and set remote_user = john under [defaults], run:
+
+bash
+# Remove any existing host_key_checking line
+sudo sed -i '/^[[:space:]]*host_key_checking[[:space:]]*=/d' /etc/ansible/ansible.cfg
+
+# Remove any existing remote_user line so there are no duplicates
+sudo sed -i '/^[[:space:]]*remote_user[[:space:]]*=/d' /etc/ansible/ansible.cfg
+
+# Add remote_user = john right after the [defaults] section
+sudo sed -i '/^\[defaults\]/a remote_user = john' /etc/ansible/ansible.cfg
+Verify:
+
+bash
+sudo grep -nE '^\[defaults\]|remote_user|host_key_checking' /etc/ansible/ansible.cfg
+ansible-config dump | grep remote_user
+Expected:
+
+text
+DEFAULT_REMOTE_USER(/etc/ansible/ansible.cfg) = john
+And host_key_checking should no longer appear in the file.
+
+If you only want to remove host_key_checking = False but keep everything else:
+
+bash
+sudo sed -i '/^[[:space:]]*host_key_checking[[:space:]]*=/d' /etc/ansible/ansible.cfg
+Then confirm remote_user = john is present under [defaults].
+
+
+QUESTION 2:
+Ansible utilizes SSH connections to communicate with remote hosts. The Nautilus DevOps team intends to employ a unified Ansible manager for overseeing several remote hosts. 
+To streamline operations, they seek to use a common remote user to connect with all remote hosts.
+Update the Ansible configuration file located at /home/thor/ansible-t5q5/ansible-t5q5.cfg on the jump host to set a default remote user as deploy. Please refrain from creating a new configuration file.
+
+Note: This is a sample Ansible configuration. If you intend to test an Ansible playbook using this configuration, you may need to explicitly set the ANSIBLE_CONFIG variable.
+
+SOLUTION
+Edit the existing file in place (do not create a new config file):
+
+bash
+cd /home/thor/ansible-t5q5
+ls -l ansible-t5q5.cfg
+Remove any existing remote_user entries and add remote_user = deploy under [defaults]:
+
+bash
+sed -i '/^[[:space:]]*remote_user[[:space:]]*=/d' /home/thor/ansible-t5q5/ansible-t5q5.cfg
+sed -i '/^\[defaults\]/a remote_user = deploy' /home/thor/ansible-t5q5/ansible-t5q5.cfg
+If the file is not writable by thor, use sudo:
+
+bash
+sudo sed -i '/^[[:space:]]*remote_user[[:space:]]*=/d' /home/thor/ansible-t5q5/ansible-t5q5.cfg
+sudo sed -i '/^\[defaults\]/a remote_user = deploy' /home/thor/ansible-t5q5/ansible-t5q5.cfg
+Verify the file:
+
+bash
+grep -nE '^\[defaults\]|remote_user' /home/thor/ansible-t5q5/ansible-t5q5.cfg
+You should see:
+
+ini
+[defaults]
+remote_user = deploy
+To verify Ansible reads it, use ANSIBLE_CONFIG explicitly:
+
+bash
+ANSIBLE_CONFIG=/home/thor/ansible-t5q5/ansible-t5q5.cfg ansible-config dump | grep DEFAULT_REMOTE_USER
+Expected:
+
+text
+DEFAULT_REMOTE_USER(/home/thor/ansible-t5q5/ansible-t5q5.cfg) = deploy
+
+QUESTION 3:
+. On jump host we already have an inventory file /home/thor/ansible/inventory-t2q2.
+
+b. On jump host create a playbook /home/thor/ansible/playbook-t2q2.yml to copy /usr/src/data-t2q2/system-t2q2.txt file to all application servers at location /opt/data-t2q2 with permissions 0600.
+
+Note: Validation will try to run the playbook using command ansible-playbook -i inventory-t2q2 playbook-t2q2.yml so please make sure the playbook works this way without passing any extra arguments.
+
+SOLUTION
+Create the playbook at /home/thor/ansible/playbook-t2q2.yml:
+
+bash
+cd /home/thor/ansible
+cat > playbook-t2q2.yml <<'EOF'
+---
+- name: Copy system-t2q2.txt to all application servers
+  hosts: all
+  become: true
+
+  tasks:
+    - name: Ensure /opt/data-t2q2 directory exists
+      file:
+        path: /opt/data-t2q2
+        state: directory
+        mode: '0755'
+
+    - name: Copy file to /opt/data-t2q2 with permissions 0600
+      copy:
+        src: /usr/src/data-t2q2/system-t2q2.txt
+        dest: /opt/data-t2q2/system-t2q2.txt
+        mode: '0600'
+EOF
+Run it exactly as the validator will:
+
+bash
+cd /home/thor/ansible
+ansible-playbook -i inventory-t2q2 playbook-t2q2.yml
+Expected recap should show all hosts with failed=0:
+
+text
+PLAY RECAP *********************************************************************
+stapp01 : ok=3 changed=1 unreachable=0 failed=0 ...
+stapp02 : ok=3 changed=1 unreachable=0 failed=0 ...
+stapp03 : ok=3 changed=1 unreachable=0 failed=0 ...
+This playbook:
+
+Creates /opt/data-t2q2 on each app server if missing.
+
+Copies /usr/src/data-t2q2/system-t2q2.txt from the jump host to /opt/data-t2q2/system-t2q2.txt on each server.
+
+Sets the file permissions to 0600.
+
+Uses become: true for writing to /opt.
+
+Works with ansible-playbook -i inventory-t2q2 playbook-t2q2.yml without extra arguments.
+The playbook fails because host key checking is enabled and sshpass cannot answer the host-key prompt. Since the validator runs ansible-playbook -i inventory-t2q2 playbook-t2q2.yml with no extra arguments, you must disable host-key checking from inside the playbook using ansible_ssh_common_args.
+
+Fix: update /home/thor/ansible/playbook-t2q2.yml
+bash
+cd /home/thor/ansible
+cat > playbook-t2q2.yml <<'EOF'
+---
+- name: Copy system-t2q2.txt to all application servers
+  hosts: all
+  become: true
+
+  vars:
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+
+  tasks:
+    - name: Ensure /opt/data-t2q2 directory exists
+      file:
+        path: /opt/data-t2q2
+        state: directory
+        mode: '0755'
+
+    - name: Copy file to /opt/data-t2q2 with permissions 0600
+      copy:
+        src: /usr/src/data-t2q2/system-t2q2.txt
+        dest: /opt/data-t2q2/system-t2q2.txt
+        mode: '0600'
+EOF
+Run it exactly as the validator will
+bash
+cd /home/thor/ansible
+ansible-playbook -i inventory-t2q2 playbook-t2q2.yml
+Expected output
+text
+PLAY [Copy system-t2q2.txt to all application servers] ***************************************************************
+
+TASK [Gathering Facts] ***********************************************************************************************
+ok: [stapp01]
+ok: [stapp02]
+ok: [stapp03]
+
+TASK [Ensure /opt/data-t2q2 directory exists] ************************************************************************
+changed: [stapp01]
+changed: [stapp02]
+changed: [stapp03]
+
+TASK [Copy file to /opt/data-t2q2 with permissions 0600] *************************************************************
+changed: [stapp01]
+changed: [stapp02]
+changed: [stapp03]
+
+PLAY RECAP ***********************************************************************************************************
+stapp01                    : ok=3    changed=2    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+stapp02                    : ok=3    changed=2    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+stapp03                    : ok=3    changed=2    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+Verify on the app servers
+bash
+ssh tony@stapp01 'ls -l /opt/data-t2q2/system-t2q2.txt'
+ssh steve@stapp02 'ls -l /opt/data-t2q2/system-t2q2.txt'
+ssh banner@stapp03 'ls -l /opt/data-t2q2/system-t2q2.txt'
+Each should show:
+
+text
+-rw------- 1 root root ... /opt/data-t2q2/system-t2q2.txt
+Why this fixes it
+ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null' tells the underlying ssh invoked by Ansible to skip host-key verification and not write to known_hosts.
+
+Because it is set as a play variable, it applies automatically to every host in the play — no CLI flags needed, so ansible-playbook -i inventory-t2q2 playbook-t2q2.yml works unchanged.
+
+become: true allows writing to /opt/data-t2q2 and setting mode 0600.
+
+
+
+QUESTION 4:
+a. On jump host create a playbook /home/thor/ansible/playbook-t2q3.yml to copy /usr/src/data-t2q3/linux-t2q3.txt file on same host at location /opt/data-t2q3.
+
+Note: Validation will try to run the playbook using command ansible-playbook -i localhost playbook-t2q3.yml so please make sure the playbook works this way without passing any extra arguments.
+SOLUTION
+The directory got created but /opt/data-t2q3 is owned by root, so thor can't write the file. You need become: true in the playbook.
+
+Fix: update /home/thor/ansible/playbook-t2q3.yml
+bash
+cd /home/thor/ansible
+cat > playbook-t2q3.yml <<'EOF'
+---
+- name: Copy linux-t2q3.txt to /opt/data-t2q3 on localhost
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Ensure /opt/data-t2q3 directory exists
+      file:
+        path: /opt/data-t2q3
+        state: directory
+        mode: '0755'
+
+    - name: Copy file to /opt/data-t2q3
+      copy:
+        src: /usr/src/data-t2q3/linux-t2q3.txt
+        dest: /opt/data-t2q3/linux-t2q3.txt
+        mode: '0644'
+EOF
+Run it again
+bash
+ansible-playbook -i localhost playbook-t2q3.yml
+Expected:
+
+text
+PLAY RECAP *********************************************************************
+localhost : ok=3 changed=1 unreachable=0 failed=0 ...
+Verify
+bash
+sudo ls -l /opt/data-t2q3/linux-t2q3.txt
+Notes on the warnings
+Unable to parse /home/thor/ansible/localhost as an inventory source — Ansible tries to read a file literally named localhost, fails, and falls back to implicit localhost. This is harmless; your playbook uses hosts: localhost, which resolves to the implicit localhost.
+
+provided hosts list is empty, only localhost is available — also harmless for the same reason.
+
+The real failure was only Destination /opt/data-t2q3 not writable, which become: true fixes.
+
+QUESTION 5:
+The Nautilus DevOps team is working to test several Ansible modules on servers in Stratos DC. Recently they wanted to test the file creation on remote hosts using Ansible. Find below more details about the task:
+
+
+a. You can utilise the inventory file /home/thor/playbook/inventory-t4q1, present on the jump host.
+
+b. Write a playbook named /home/thor/playbook/playbook-t4q1.yml to create a blank file named /usr/src/data-t4q1.txt on all app servers.
+
+Note: Validation will attempt to execute the playbook using the command ansible-playbook -i inventory-t4q1 playbook-t4q1.yml. Please ensure the playbook functions correctly with this command alone, without requiring any additional arguments.
+
+SOLUTION
+Create the playbook at /home/thor/playbook/playbook-t4q1.yml:
+
+bash
+cd /home/thor/playbook
+cat > playbook-t4q1.yml <<'EOF'
+---
+- name: Create blank file on all app servers
+  hosts: all
+  become: true
+
+  vars:
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+
+  tasks:
+    - name: Create blank file /usr/src/data-t4q1.txt
+      file:
+        path: /usr/src/data-t4q1.txt
+        state: touch
+        mode: '0644'
+EOF
+Run it exactly as the validator will:
+
+bash
+cd /home/thor/playbook
+ansible-playbook -i inventory-t4q1 playbook-t4q1.yml
+Expected output
+text
+PLAY [Create blank file on all app servers] **************************************************************************
+
+TASK [Gathering Facts] ***********************************************************************************************
+ok: [stapp01]
+ok: [stapp02]
+ok: [stapp03]
+
+TASK [Create blank file /usr/src/data-t4q1.txt] **********************************************************************
+changed: [stapp01]
+changed: [stapp02]
+changed: [stapp03]
+
+PLAY RECAP ***********************************************************************************************************
+stapp01                    : ok=2    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+stapp02                    : ok=2    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+stapp03                    : ok=2    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+Verify
+bash
+ssh tony@stapp01 'ls -l /usr/src/data-t4q1.txt'
+ssh steve@stapp02 'ls -l /usr/src/data-t4q1.txt'
+ssh banner@stapp03 'ls -l /usr/src/data-t4q1.txt'
+Each should show an empty file, e.g.:
+
+text
+-rw-r--r-- 1 root root 0 ... /usr/src/data-t4q1.txt
+Why this works
+hosts: all targets every host in inventory-t4q1.
+
+become: true allows creating the file under /usr/src/, which requires root.
+
+file with state: touch creates the file if missing (and leaves it empty).
+
+ansible_ssh_common_args disables StrictHostKeyChecking so sshpass-based password auth works with no extra CLI flags — essential since validation runs the plain command.
+
+QUESTION 6:
+The Nautilus DevOps team is working to create some data on different app servers in using Ansible. They want to create some files/directories and have some specific requirements related to this task. Find below more details about the same:
+
+
+a. Utilise the inventory file /home/thor/playbook/inventory-t4q5, present on the jump host.
+
+b. Create a playbook named /home/thor/playbook/playbook-t4q5.yml to create a directory named /opt/database-t4q5 with permission 0600 on all App Servers.
+
+Note: Validation will attempt to execute the playbook using the command ansible-playbook -i inventory-t4q5 playbook-t4q5.yml. Please ensure the playbook functions correctly with this command alone, without requiring any additional arguments.
+
+SOLUTION
+Create the playbook at /home/thor/playbook/playbook-t4q5.yml:
+
+bash
+cd /home/thor/playbook
+cat > playbook-t4q5.yml <<'EOF'
+---
+- name: Create /opt/database-t4q5 directory on all app servers
+  hosts: all
+  become: true
+
+  vars:
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+
+  tasks:
+    - name: Create directory /opt/database-t4q5 with permission 0600
+      file:
+        path: /opt/database-t4q5
+        state: directory
+        mode: '0600'
+EOF
+Run it exactly as the validator will:
+
+bash
+cd /home/thor/playbook
+ansible-playbook -i inventory-t4q5 playbook-t4q5.yml
+Expected output
+text
+PLAY [Create /opt/database-t4q5 directory on all app servers] ********************************************************
+
+TASK [Gathering Facts] ***********************************************************************************************
+ok: [stapp01]
+ok: [stapp02]
+ok: [stapp03]
+
+TASK [Create directory /opt/database-t4q5 with permission 0600] ******************************************************
+changed: [stapp01]
+changed: [stapp02]
+changed: [stapp03]
+
+PLAY RECAP ***********************************************************************************************************
+stapp01                    : ok=2    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+stapp02                    : ok=2    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+stapp03                    : ok=2    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+Verify
+bash
+ssh tony@stapp01 'ls -ld /opt/database-t4q5'
+ssh steve@stapp02 'ls -ld /opt/database-t4q5'
+ssh banner@stapp03 'ls -ld /opt/database-t4q5'
+Each should show:
+
+text
+d------ 2 root root ... /opt/database-t4q5
+Why this works
+hosts: all targets every host in inventory-t4q5.
+
+become: true allows creating a directory under /opt, which requires root.
+
+file with state: directory creates the directory if missing and is idempotent.
+
+mode: '0600' sets the permission to 0600 (note: without execute bit, but that is exactly what the task asks).
+
+ansible_ssh_common_args disables StrictHostKeyChecking so password-based SSH works without extra CLI flags, since validation runs the plain command.
+
+QUESTION 7:
+As per the details given in the table below, you can see that, the web servers are linux based hosts and the db server is a Windows machine. Update the inventory /home/thor/playbook/inventory-t3q6 to add a similar entry for server4.company.com host.
+
+
+Find the required details from the table below.
+
+
+---------------------------------------------------------------------------
+|  Alias |        HOST         | Connection | User          | Password     | 
+---------------------------------------------------------------------------
+|  web1  | server1.company.com |    ssh     | root          | Password123! |
+---------------------------------------------------------------------------
+|  web2  | server2.company.com |    ssh     | root          | Password123! |
+---------------------------------------------------------------------------
+|  web3  | server3.company.com |    ssh     | root          | Password123! |
+---------------------------------------------------------------------------
+|  db1   | server4.company.com |    winrm   | administrator | Dbp@ss123!   |
+---------------------------------------------------------------------------
+
+Note: For Linux based hosts, use ansible_ssh_pass parameter and for Windows based hosts, use ansible_password parameter.
+
+Updated the inventory file to add an entry for "server4.company.com" host based on the details given in the table?
+
+SOLUTION
+Add the Windows host entry to /home/thor/playbook/inventory-t3q6 using ansible_password (not ansible_ssh_pass):
+
+bash
+echo 'db1 ansible_host=server4.company.com ansible_connection=winrm ansible_user=administrator ansible_password=Dbp@ss123!' >> /home/thor/playbook/inventory-t3q6
+Verify:
+
+bash
+cat /home/thor/playbook/inventory-t3q6
+The new line should look like:
+
+ini
+db1 ansible_host=server4.company.com ansible_connection=winrm ansible_user=administrator ansible_password=Dbp@ss123!
+This matches the table:
+
+Alias: db1
+
+HOST: server4.company.com
+
+Connection: winrm
+
+User: administrator
+
+Password: Dbp@ss123!
+
+For the Linux hosts, keep using ansible_ssh_pass; for this Windows host, ansible_password is the correct parameter.
+Your web3 line has no trailing newline, so the db1 entry got concatenated onto the same line. That makes the inventory invalid for db1 (and possibly web3). Also, if the echo command shown at the prompt was executed, you'll now have a duplicate db1 line.
+
+The safest fix is to rewrite the whole file cleanly:
+
+bash
+cat > /home/thor/playbook/inventory-t3q6 <<'EOF'
+# Sample Inventory File
+
+# Web Servers
+web1 ansible_host=server1.company.com ansible_connection=ssh ansible_user=root ansible_ssh_pass=Password123!
+web2 ansible_host=server2.company.com ansible_connection=ssh ansible_user=root ansible_ssh_pass=Password123!
+web3 ansible_host=server3.company.com ansible_connection=ssh ansible_user=root ansible_ssh_pass=Password123!
+
+# DB Server
+db1 ansible_host=server4.company.com ansible_connection=winrm ansible_user=administrator ansible_password=Dbp@ss123!
+EOF
+Verify
+bash
+cat -A /home/thor/playbook/inventory-t3q6
+cat -A shows $ at each end-of-line. You should see:
+
+text
+# Sample Inventory File$
+$
+# Web Servers$
+web1 ansible_host=server1.company.com ansible_connection=ssh ansible_user=root ansible_ssh_pass=Password123!$
+web2 ansible_host=server2.company.com ansible_connection=ssh ansible_user=root ansible_ssh_pass=Password123!$
+web3 ansible_host=server3.company.com ansible_connection=ssh ansible_user=root ansible_ssh_pass=Password123!$
+$
+# DB Server$
+db1 ansible_host=server4.company.com ansible_connection=winrm ansible_user=administrator ansible_password=Dbp@ss123!$
+Each host entry ends with $ (newline) and db1 is on its own line.
+
+If you only want the minimal fix
+To split the concatenated line without rewriting everything:
+
+bash
+sed -i 's/Password123!db1/Password123!\ndb1/' /home/thor/playbook/inventory-t3q6
+Then check for duplicates:
+
+bash
+grep -c '^db1 ' /home/thor/playbook/inventory-t3q6
+If it returns 2, remove the extra one:
+
+bash
+sed -i '2,/^db1 /{/^db1 /d}' /home/thor/playbook/inventory-t3q6
+Or just use the full rewrite above — it's simpler and guarantees a correct file.
+
+Note on correctness
+Windows host correctly uses ansible_password (not ansible_ssh_pass).
+
+ansible_connection=winrm is set.
+
+User is administrator as per the table.
+
+Linux hosts retain ansible_ssh_pass as required.
+ansible-inventory -i /home/thor/playbook/inventory-t3q6 --list
+
+QUESTION 8:
+The Nautilus Application development team wanted to update some Ansible inventory files which are present on the jump host. They shared some pre-requisites with the DevOps team, the updates should be done as per details mentioned below.
+
+
+There is a sample inventory file called inventory-t3q5 under /home/thor/playbook directory. It has 3 servers listed, add another server called server4.company.com in this file.
+
+Updated the inventory file to add another server called "server4.company.com"?
+
+SOLUTION
+Append server4.company.com to the existing inventory file, ensuring it starts on a new line even if the file doesn't end with one:
+
+bash
+cd /home/thor/playbook
+
+# Add a newline only if the file doesn't already end with one
+[ -n "$(tail -c1 inventory-t3q5)" ] && echo >> inventory-t3q5
+
+# Add the new server
+echo "server4.company.com" >> inventory-t3q5
+Verify:
+
+bash
+cat -A /home/thor/playbook/inventory-t3q5
+You should see server4.company.com$ on its own line at the end, e.g.:
+
+text
+server1.company.com$
+server2.company.com$
+server3.company.com$
+server4.company.com$
+Optional sanity check that Ansible parses it:
+
+bash
+ansible all -i /home/thor/playbook/inventory-t3q5 --list-hosts
+Expected hosts list should include server4.company.com. That completes the task.
+
+QUESTION 9:
+The application development team has requested the installation of a package on multiple servers. To avoid manual installation across each server, the plan is to leverage an Ansible playbook. Initially, the aim is to create an Ansible playbook to install this package on the App Server 3, with intentions to deploy it across other necessary servers later.
+
+
+Create a playbook named /home/thor/ansible/playbook-t1q3.yml on the jump host and configure the playbook to install zlib package on App Server  3. Use inventory file /home/thor/ansible/inventory-t1q3.
+
+Verify
+
+SOLUTION
+First check the inventory to confirm the App Server 3 alias:
+
+bash
+cd /home/thor/ansible
+cat inventory-t1q3
+Standard Stratos alias is stapp03. Now create the playbook:
+
+bash
+cd /home/thor/ansible
+cat > playbook-t1q3.yml <<'EOF'
+---
+- name: Install zlib package on App Server 3
+  hosts: stapp03
+  become: true
+
+  vars:
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+
+  tasks:
+    - name: Install zlib package
+      yum:
+        name: zlib
+        state: present
+EOF
+Run it exactly as validation will:
+
+bash
+cd /home/thor/ansible
+ansible-playbook -i inventory-t1q3 playbook-t1q3.yml
+Expected output
+text
+PLAY [Install zlib package on App Server 3] **************************************************************************
+
+TASK [Gathering Facts] ***********************************************************************************************
+ok: [stapp03]
+
+TASK [Install zlib package] ******************************************************************************************
+ok: [stapp03]        # or "changed" if it was not installed
+
+PLAY RECAP ***********************************************************************************************************
+stapp03                    : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+Verify on App Server 3
+bash
+ssh banner@stapp03 'rpm -q zlib'
+Expected:
+
+text
+zlib-1.2.7-21.el7_9.x86_64
+(or a similar version). If rpm -q returns the package name, the task is complete.
+
+Why this works
+hosts: stapp03 targets only App Server 3.
+
+become: true allows yum to install as root.
+
+yum with state: present installs zlib if missing and is idempotent.
+
+ansible_ssh_common_args disables StrictHostKeyChecking so password-based SSH works without extra CLI flags — validation runs the plain command with only -i inventory-t1q3.
+
+If the inventory uses a different alias for App Server 3, replace stapp03 with that alias.
+
+QUESTION 10:
+One of the Nautilus DevOps team members initiated work on testing an Ansible playbook on the jump host. However, the completion stalled after creating the inventory due to higher-priority tasks. We need assistance in resuming this task from where it was left off. Below are the specific details regarding the task at hand.
+
+
+a. The inventory file located at /home/thor/ansible/inventory-t1q1 appears to have encountered some issues. It requires correction to execute the playbook on App Server 3 within the Stratos DC.
+
+b. Generate a playbook named /home/thor/ansible/playbook-t1q1.yml and add a task to create an empty file named /tmp/file-t1q1.txt on App Server 3.
+
+Note: Ensure the playbook functions seamlessly using the command ansible-playbook -i inventory-t1q1 playbook-t1q1.yml for validation purposes, avoiding any additional arguments during execution.
+
+Verify
+
+SOLUTION
+First inspect the broken inventory to see what needs fixing:
+
+bash
+cd /home/thor/ansible
+cat -A inventory-t1q1
+Look for issues such as a malformed stapp03 line, a missing newline concatenating lines, wrong alias, typos, or missing host. Then fix it so stapp03 is valid.
+
+1. Fix the inventory
+Ensure it contains a clean entry for App Server 3. A safe rewrite (adjust if your file has other hosts you must keep):
+
+bash
+cat > /home/thor/ansible/inventory-t1q1 <<'EOF'
+stapp01 ansible_host=stapp01 ansible_user=tony ansible_ssh_pass=Ir0nM@n
+stapp02 ansible_host=stapp02 ansible_user=steve ansible_ssh_pass=Am3ric@
+stapp03 ansible_host=stapp03 ansible_user=banner ansible_ssh_pass=BigGr33n
+EOF
+If the original file had a specific format (e.g. only hostnames, or ansible_connection=ssh), preserve that style — the key is that the stapp03 line is well-formed and on its own line.
+
+Verify parsing:
+
+bash
+cat -A /home/thor/ansible/inventory-t1q1
+ansible all -i /home/thor/ansible/inventory-t1q1 --list-hosts
+You should see stapp03 listed and no [WARNING] about parsing.
+
+2. Create the playbook
+bash
+cd /home/thor/ansible
+cat > playbook-t1q1.yml <<'EOF'
+---
+- name: Create empty file on App Server 3
+  hosts: stapp03
+  become: true
+
+  vars:
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+
+  tasks:
+    - name: Create empty file /tmp/file-t1q1.txt
+      file:
+        path: /tmp/file-t1q1.txt
+        state: touch
+        mode: '0644'
+EOF
+3. Run exactly as validation will
+bash
+cd /home/thor/ansible
+ansible-playbook -i inventory-t1q1 playbook-t1q1.yml
+Expected output
+text
+PLAY [Create empty file on App Server 3] *****************************************************************************
+
+TASK [Gathering Facts] ***********************************************************************************************
+ok: [stapp03]
+
+TASK [Create empty file /tmp/file-t1q1.txt] **************************************************************************
+changed: [stapp03]
+
+PLAY RECAP ***********************************************************************************************************
+stapp03                    : ok=2    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+4. Verify on App Server 3
+bash
+ssh banner@stapp03 'ls -l /tmp/file-t1q1.txt'
+Expected:
+
+text
+-rw-r--r-- 1 root root 0 ... /tmp/file-t1q1.txt
+If that file exists, the task is complete.
+
+Why this works
+The inventory now parses cleanly and defines stapp03 with a valid user/password, so no [WARNING] and no UNREACHABLE.
+
+hosts: stapp03 targets only App Server 3.
+
+become: true allows writing to /tmp as root (and is harmless).
+
+file with state: touch creates the empty file idempotently.
+
+ansible_ssh_common_args disables StrictHostKeyChecking so password-based SSH works with no extra CLI flags — validation runs the plain ansible-playbook -i inventory-t1q1 playbook-t1q1.yml.
+
+
