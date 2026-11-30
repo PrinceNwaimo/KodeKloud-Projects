@@ -1,0 +1,91 @@
+The Nautilus DevOps team wants to install and set up a simple httpd web server on all app servers in Stratos DC. 
+Additionally, they want to deploy a sample web page for now using Ansible only. Therefore, write the required playbook to complete this task. Find more details about the task below.
+We already have an inventory file under /home/thor/ansible directory on jump host. Create a playbook.yml under /home/thor/ansible directory on jump host itself.
+Using the playbook, install httpd web server on all app servers. Additionally, make sure its service should up and running.
+Using blockinfile Ansible module add some content in /var/www/html/index.html file. Below is the content:
+Welcome to XfusionCorp!
+This is  Nautilus sample file, created using Ansible!
+Please do not modify this file manually!
+The /var/www/html/index.html file's user and group owner should be apache on all app servers.
+The /var/www/html/index.html file's permissions should be 0744 on all app servers.
+
+Note:
+i. Validation will try to run the playbook using command ansible-playbook -i inventory playbook.yml so please make sure the playbook works this way without passing any extra arguments.
+ii. Do not use any custom or empty marker for blockinfile module.
+
+SOLUTION
+Create /home/thor/ansible/playbook.yml with the following content:
+
+yaml
+---
+- name: Install and configure httpd on all app servers
+  hosts: all
+  become: true
+
+  vars:
+    app_user: "{{ 'tony' if inventory_hostname == 'stapp01' else ('steve' if inventory_hostname == 'stapp02' else 'banner') }}"
+    app_pass: "{{ 'Ir0nM@n' if inventory_hostname == 'stapp01' else ('Am3ric@' if inventory_hostname == 'stapp02' else 'BigGr33n') }}"
+    ansible_user: "{{ app_user }}"
+    ansible_ssh_pass: "{{ app_pass }}"
+    ansible_become_password: "{{ app_pass }}"
+
+  tasks:
+    - name: Install httpd package
+      yum:
+        name: httpd
+        state: present
+
+    - name: Ensure httpd service is started and enabled
+      service:
+        name: httpd
+        state: started
+        enabled: true
+
+    - name: Add sample content to index.html
+      blockinfile:
+        path: /var/www/html/index.html
+        create: true
+        owner: apache
+        group: apache
+        mode: '0744'
+        block: |
+          Welcome to XfusionCorp!
+
+          This is  Nautilus sample file, created using Ansible!
+
+          Please do not modify this file manually!
+
+    - name: Ensure correct owner, group and permissions on index.html
+      file:
+        path: /var/www/html/index.html
+        owner: apache
+        group: apache
+        mode: '0744'
+Then run it exactly as the validator will:
+
+bash
+cd /home/thor/ansible
+ansible-playbook -i inventory playbook.yml
+Expected recap should show all three hosts with failed=0:
+
+text
+PLAY RECAP *********************************************************************
+stapp01 : ok=4 changed=2 unreachable=0 failed=0 ...
+stapp02 : ok=4 changed=2 unreachable=0 failed=0 ...
+stapp03 : ok=4 changed=2 unreachable=0 failed=0 ...
+This playbook:
+
+Installs httpd on all app servers.
+
+Starts and enables the httpd service.
+
+Uses blockinfile with the default marker, no custom/empty marker.
+
+Adds the required content to /var/www/html/index.html.
+
+Sets owner and group to apache.
+
+Sets permissions to 0744.
+
+Works with ansible-playbook -i inventory playbook.yml without extra arguments.
+
