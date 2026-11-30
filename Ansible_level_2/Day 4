@@ -1,0 +1,87 @@
+One of the DevOps team members has created a zip archive on jump host in Stratos DC that needs to be extracted and copied over to all app servers in Stratos DC itself. 
+Because this is a routine task, the Nautilus DevOps team has suggested automating it. We can use Ansible since we have been using it for other automation tasks. 
+Below you can find more details about the task:
+We have an inventory file under /home/thor/ansible directory on jump host, which should have all the app servers added already.
+There is a zip archive /usr/src/itadmin/devops.zip on jump host.
+
+Create a playbook.yml under /home/thor/ansible/ directory on jump host itself to perform the below given tasks.
+
+Unzip /usr/src/itadmin/devops.zip archive in /opt/itadmin/ location on all app servers.
+
+Make sure the extracted data must has the respective sudo user as their user and group owner, i.e tony for app server 1, steve for app server 2, banner for app server 3.
+
+The extracted data permissions must be 0755.
+
+Note: Validation will try to run the playbook using command ansible-playbook -i inventory playbook.yml so please make sure playbook works this way, without passing any extra arguments.
+
+SOLUTION
+Create /home/thor/ansible/playbook.yml as follows:
+
+bash
+cd /home/thor/ansible
+
+cat > playbook.yml <<'EOF'
+---
+- name: Extract devops.zip and copy it to all app servers
+  hosts: all
+  become: true
+
+  vars:
+    app_owner: "{{ 'tony' if inventory_hostname == 'stapp01' else ('steve' if inventory_hostname == 'stapp02' else 'banner') }}"
+    ansible_become_password: "{{ 'Ir0nM@n' if inventory_hostname == 'stapp01' else ('Am3ric@' if inventory_hostname == 'stapp02' else 'BigGr33n') }}"
+
+  tasks:
+    - name: Ensure unzip package is installed
+      yum:
+        name: unzip
+        state: present
+
+    - name: Ensure /opt/itadmin directory exists
+      file:
+        path: /opt/itadmin
+        state: directory
+        owner: "{{ app_owner }}"
+        group: "{{ app_owner }}"
+        mode: '0755'
+
+    - name: Unarchive devops.zip into /opt/itadmin
+      unarchive:
+        src: /usr/src/itadmin/devops.zip
+        dest: /opt/itadmin
+        remote_src: false
+        owner: "{{ app_owner }}"
+        group: "{{ app_owner }}"
+        mode: '0755'
+
+    - name: Set ownership and permissions recursively on extracted data
+      file:
+        path: /opt/itadmin
+        state: directory
+        recurse: true
+        owner: "{{ app_owner }}"
+        group: "{{ app_owner }}"
+        mode: '0755'
+EOF
+Then run it exactly as the validator will:
+
+bash
+cd /home/thor/ansible
+ansible-playbook -i inventory playbook.yml
+Expected recap should show all three hosts with failed=0:
+
+text
+PLAY RECAP *********************************************************************
+stapp01 : ok=4 changed=1 unreachable=0 failed=0 ...
+stapp02 : ok=4 changed=1 unreachable=0 failed=0 ...
+stapp03 : ok=4 changed=1 unreachable=0 failed=0 ...
+This playbook:
+
+Copies /usr/src/itadmin/devops.zip from the jump host to each app server.
+
+Extracts it into /opt/itadmin/.
+
+Sets ownership to tony, steve, and banner respectively.
+
+Recursively sets permissions to 0755.
+
+Works with ansible-playbook -i inventory playbook.yml without extra arguments.
