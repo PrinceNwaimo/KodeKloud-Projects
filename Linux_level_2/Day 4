@@ -1,0 +1,61 @@
+There is some data on Nautilus App Server 1 in Stratos DC. Data needs to be altered in several of the files. On Nautilus App Server 1, alter the /home/BSD.txt file as per details given below:
+a. Delete all lines containing word following and save results in /home/BSD_DELETE.txt file. (Please be aware of case sensitivity)
+b. Replace all occurrence of word and to their and save results in /home/BSD_REPLACE.txt file.
+
+Note: Let's say you are asked to replace word to with from. In that case, make sure not to alter any words containing the string itself; for example upto, contributor etc.
+
+SOLUTION
+To complete this task on Nautilus App Server 1 (stapp01), you need to perform two text-processing operations on /home/BSD.txt. The key requirement is to use word boundaries so that substrings (e.g., and inside contributor or following inside followings) are not matched.
+
+🔑 Log in to app server 1
+bash
+ssh tony@stapp01
+Use the appropriate user for your environment (typically tony on stapp01).
+
+✂️ Task (a): Delete lines containing the word following (case-sensitive)
+Use grep -vw — -v inverts the match (returns non-matching lines) and -w enforces whole-word matching.
+
+bash
+sudo sh -c "grep -vw 'following' /home/BSD.txt > /home/BSD_DELETE.txt"
+Case-sensitive: no -i flag, so Following / FOLLOWING are not removed.
+
+Whole word only: a line containing followings or followingly is kept.
+
+sudo sh -c "..." is required so the shell redirect (> /home/...) runs with root privileges.
+
+🔁 Task (b): Replace all whole-word occurrences of and with their
+Use sed with GNU word-boundary anchors \b:
+
+bash
+sudo sh -c "sed 's/\band\b/their/g' /home/BSD.txt > /home/BSD_REPLACE.txt"
+\b matches the boundary between a word character and a non-word character, so:
+
+✅ and → their
+
+❌ sand, band, contributor, upto → unchanged
+
+The g flag replaces all occurrences on each line.
+
+Alternative (also GNU-compatible): sed 's/\<and\>/their/g'
+
+✅ Verification
+bash
+# Confirm the word 'following' was removed (as a whole word)
+grep -nw 'following' /home/BSD_DELETE.txt        # should return nothing
+
+# Confirm 'and' was replaced but substrings were preserved
+grep -nw 'and'  /home/BSD_REPLACE.txt            # should return nothing
+grep -n  'their' /home/BSD_REPLACE.txt | head    # should show replaced lines
+grep -n  'contributor\|upto' /home/BSD_REPLACE.txt  # should be untouched
+
+# Check file sizes / line counts
+wc -l /home/BSD.txt /home/BSD_DELETE.txt /home/BSD_REPLACE.txt
+💡 Why these flags matter
+Requirement	Flag / Pattern	Effect
+Delete lines containing a word	grep -v	Keeps only lines not matching
+Whole word only	grep -w / \b...\b	Prevents matching substrings
+Case-sensitive	no -i	Following ≠ following
+Replace all occurrences	sed 's/.../.../g'	Global substitution per line
+Preserve substrings	\b word boundaries	and in contributor untouched
+After running these commands, /home/BSD_DELETE.txt and /home/BSD_REPLACE.txt will be populated as required.
+
