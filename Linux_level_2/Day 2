@@ -1,0 +1,70 @@
+During the monthly compliance meeting, it was pointed out that several servers in the Stratos DC do not have a valid banner. 
+The security team has provided serveral approved templates which should be applied to the servers to maintain compliance. These will be displayed to the user upon a successful login.
+
+Update the message of the day on all application servers for Nautilus. Make use of the approved template located at /home/thor/nautilus_banner on the jump host.
+
+SOLUTION
+To update the message of the day (MOTD) on all Nautilus application servers, you need to copy the approved banner template from the jump host to each app server and replace the /etc/motd file with it. This is a common KodeKloud task, and the standard solution involves using the scp command to transfer the file securely.
+
+📋 Prerequisites
+You are logged into the jump host (jump_host).
+
+You have the approved template file at /home/thor/nautilus_banner.
+
+You know the login credentials for each app server. In the KodeKloud lab environment, the typical usernames are tony for stapp01, steve for stapp02, and banner for stapp03.
+
+🚀 Step-by-Step Solution for Each App Server
+The process is identical for every server: use scp to copy the banner to a temporary location (like /tmp), then move it to /etc/motd with the correct permissions.
+
+1. App Server 1 (stapp01)
+From the jump host, copy the banner and then move it on the target server.
+
+bash
+# On the jump host
+scp /home/thor/nautilus_banner tony@stapp01:/tmp/
+
+# Then SSH into stapp01
+ssh tony@stapp01
+
+# On stapp01, move the file to /etc/motd
+sudo mv /tmp/nautilus_banner /etc/motd
+
+2. App Server 2 (stapp02)
+
+bash
+# On the jump host
+scp /home/thor/nautilus_banner steve@stapp02:/tmp/
+
+# SSH into stapp02
+ssh steve@stapp02
+
+# On stapp02, move the file
+sudo mv /tmp/nautilus_banner /etc/motd
+
+3. App Server 3 (stapp03)
+
+bash
+# On the jump host
+scp /home/thor/nautilus_banner banner@stapp03:/tmp/
+
+# SSH into stapp03
+ssh banner@stapp03
+
+# On stapp03, move the file
+sudo mv /tmp/nautilus_banner /etc/motd
+
+Note: If you are already logged into an app server, you can also copy the file directly from the jump host using scp with the full remote path, for example: scp thor@jump_host:/home/thor/nautilus_banner /tmp/.
+
+✅ Verification
+After performing the steps on all three servers, you can verify the banner is correctly set:
+
+Check the file content: On any app server, run cat /etc/motd. You should see the exact content of the nautilus_banner template.
+
+Test the login display: Log out of the server and log back in. The banner should be displayed immediately after a successful login.
+
+💎 Key Points
+File Location: The MOTD is stored in /etc/motd on Linux systems.
+
+Permissions: Using sudo mv ensures the file is placed with appropriate ownership and permissions.
+
+Exact Content: The task requires using the exact template provided; do not modify its contents.
