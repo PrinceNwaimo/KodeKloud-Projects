@@ -1,0 +1,45 @@
+The Nautilus team doesn't want its data to be accessed by any of the other groups/teams due to security reasons and want their data to be strictly accessed by the dbadmin group of the team.
+Setup a collaborative directory /dbadmin/data on app server 3 in Stratos Datacenter.
+
+The directory should be group owned by the group dbadmin and the group should own the files inside the directory. 
+The directory should be read/write/execute to the user and group owners, and others should not have any access.
+
+SOLUTION
+To set up the collaborative directory on app server 3 (stapp03) in Stratos DC:
+
+1. Log in to app server 3
+bash
+ssh banner@stapp03
+Use the appropriate username for your environment if different.
+
+2. Create the dbadmin group if it does not already exist
+bash
+sudo getent group dbadmin || sudo groupadd dbadmin
+3. Create the directory
+bash
+sudo mkdir -p /dbadmin/data
+4. Set group ownership to dbadmin
+bash
+sudo chown root:dbadmin /dbadmin/data
+5. Set permissions to rwxrwx--- with setgid
+bash
+sudo chmod 2770 /dbadmin/data
+This means:
+
+User owner: read/write/execute
+
+Group owner: read/write/execute
+
+Others: no access
+
+Setgid bit (2): files created inside inherit the dbadmin group
+
+6. Verify
+bash
+ls -ld /dbadmin/data
+Expected output should look similar to:
+
+text
+drwxrws--- 2 root dbadmin ... /dbadmin/data
+The s in the group execute position confirms the setgid bit is set.
+
