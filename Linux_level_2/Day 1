@@ -1,0 +1,107 @@
+The Nautilus system admins team has prepared scripts to automate several day-to-day tasks. 
+They want them to be deployed on all app servers in Stratos DC on a set schedule. 
+Before that they need to test similar functionality with a sample cron job. Therefore, perform the steps below:
+
+a. Install cronie package on all Nautilus app servers and start crond service.
+b. Add a cron */5 * * * * echo hello > /tmp/cron_text for root user.
+
+SOLUTION
+To complete this task, you'll need to perform the same set of actions on all three Nautilus app servers in the Stratos DC: stapp01, stapp02, and stapp03. 
+The process involves installing the cronie package, starting the crond service, and adding the specified cron job for the root user.
+
+⚙️ Step-by-Step Procedure (Repeat for Each App Server)
+You can follow the steps below for each server, either by logging in directly or using a loop with SSH from a central management host.
+
+1. Log in and switch to the root user
+First, SSH into one of the app servers and switch to the root user. You will need the appropriate credentials for the server.
+
+bash
+sudo su -
+2. Install the cronie package
+Install the cronie package using the yum package manager. The -y flag automatically answers "yes" to any prompts.
+
+bash
+yum install -y cronie
+3. Start and enable the crond service
+Start the cron service immediately and enable it to start automatically on system boot. This ensures the scheduled tasks will run continuously.
+
+bash
+systemctl start crond
+systemctl enable crond
+4. Add the cron job for the root user
+There are two common ways to add this cron job. Both achieve the same result, but using crontab is the most standard approach.
+
+Method A (Recommended): Using crontab -e
+This method opens the root user's crontab file in a text editor. You can then add the line */5 * * * * echo hello > /tmp/cron_text to the file and save it.
+
+bash
+crontab -e
+After saving, you can verify the entry with:
+
+bash
+crontab -l
+Method B: Piping directly to crontab
+This is a non-interactive way to add the cron job, which is useful for scripting.
+
+bash
+echo "*/5 * * * * echo hello > /tmp/cron_text" | crontab -
+You can confirm the job is set by running crontab -l.
+
+🔁 Automating the Process Across All Servers
+To save time, you can automate these steps across all three servers using a simple shell loop from a central host. 
+Assuming you have SSH access and the necessary credentials configured, the script below will perform the entire setup on each server.
+
+bash
+#!/bin/bash
+
+# List of app servers
+SERVERS=("stapp01" "stapp02" "stapp03")
+
+for server in "${SERVERS[@]}"; do
+  echo "Configuring cron on $server..."
+
+  # Execute the setup commands on the remote server
+  ssh root@"$server" << 'EOF'
+    # Install cronie
+    yum install -y cronie
+
+    # Start and enable crond service
+    systemctl start crond
+    systemctl enable crond
+
+    # Add the cron job for root user
+    echo "*/5 * * * * echo hello > /tmp/cron_text" | crontab -
+  EOF
+
+  echo "Finished configuring $server."
+done
+✅ Verification
+After completing the steps on all servers, you can verify that everything is working correctly.
+
+Check the cron job: Log into any of the app servers and run crontab -l as root. You should see the scheduled job listed.
+
+Check the service status: Ensure the crond service is active and running:
+
+bash
+systemctl status crond
+Confirm the task output: After 5 minutes have passed, check the /tmp/cron_text file. The job is set to run every 5 minutes and write "hello" to this file. You can verify its contents with:
+
+bash
+cat /tmp/cron_text
+💡 A Note on Cron Job Syntax
+The cron expression */5 * * * * is broken down as follows:
+
+*/5: Every 5 minutes.
+
+*: Every hour.
+
+*: Every day of the month.
+
+*: Every month.
+
+*: Every day of the week.
+
+This means the command echo hello > /tmp/cron_text will be executed every 5 minutes, every hour, every day.
+
+💎 Summary
+By following these steps, you will have successfully installed the cronie package, started the crond service, and deployed the sample cron job on all three Nautilus app servers in the Stratos DC, fulfilling the requirements of the task.
