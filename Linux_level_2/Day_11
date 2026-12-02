@@ -1,0 +1,113 @@
+We have some users on all app servers in Stratos Datacenter. 
+Some of them have been assigned some new roles and responsibilities, therefore their users need to be upgraded with sudo access so that they can perform admin level tasks.
+
+a. Provide sudo access to user jim on all app servers.
+b. Make sure you have set up password-less sudo for the user.
+
+SOLUTION
+To provide password-less sudo access to the user jim on all Nautilus application servers, you need to create a dedicated sudoers configuration file for that user on each server. This approach is safer than directly editing the main /etc/sudoers file and is the standard method for granting granular sudo privileges.
+
+🔧 Step-by-Step Solution for Each App Server
+The process is identical for stapp01, stapp02, and stapp03. You will create a file named jim inside the /etc/sudoers.d/ directory containing the required rule.
+
+1. Log in to the App Server
+Access each server using the appropriate sudo user (e.g., tony for stapp01, steve for stapp02, banner for stapp03).
+
+bash
+ssh tony@stapp01
+(Repeat with steve@stapp02 and banner@stapp03)
+
+2. Create the Sudoers File for jim
+Use the echo command to write the rule directly into a new file in /etc/sudoers.d/. The rule jim ALL=(ALL) NOPASSWD: ALL grants the user jim the ability to run any command as any user without being prompted for a password.
+
+bash
+echo "jim ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/jim
+Source: This is the standard syntax for password-less sudo, as shown in KodeKloud lab solutions and general Linux documentation.
+
+3. Set the Correct Permissions
+The sudoers configuration files must have strict permissions. Set the file to be read-only for the owner (root) and inaccessible to everyone else.
+
+bash
+sudo chmod 0440 /etc/sudoers.d/jim
+Source: Proper permissions are critical for sudo to function correctly; 0440 is the required mode.
+
+4. Verify the Configuration Syntax
+It is best practice to validate the sudoers file to ensure there are no syntax errors.
+
+bash
+sudo visudo -c
+Source: visudo -c checks the entire sudoers configuration for syntax errors. You should see a message like parsed OK.
+
+✅ Verification
+After configuring the file on a server, switch to the jim user and test that sudo works without a password prompt.
+
+bash
+# Switch to the jim user
+su - jim
+
+# Run a command with sudo; it should NOT ask for a password
+sudo whoami
+The output should be root, confirming that jim has password-less sudo access.
+
+📋 Summary of Commands (Run on Each Server)
+bash
+# 1. Log in (example for stapp01)
+ssh tony@stapp01
+
+# 2. Create the sudoers rule for jim
+echo "jim ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/jim
+
+# 3. Secure the file
+sudo chmod 0440 /etc/sudoers.d/jim
+
+# 4. Validate the configuration
+sudo visudo -c
+
+# 5. (Optional) Test as jim
+su - jim
+sudo whoami
+By performing these steps on stapp01, stapp02, and stapp03, you will have successfully granted password-less sudo access to the user jim across all application servers, meeting the new role requirements.
+
+That's expected and correct behavior. The password prompt you're seeing is from the su command, not from sudo. Let me clarify the difference:
+
+🔍 Why you're seeing a password prompt
+su - jim → This command switches your shell to the jim user, and it asks for jim's account password (not a sudo password). This is normal Linux behavior.
+
+sudo → This is the command that should work without a password, after you are already logged in as jim.
+
+The NOPASSWD setting in your sudoers file only affects sudo, not su.
+
+✅ How to properly test password-less sudo
+Option A: Test as jim (once you're in)
+After entering jim's password for su - jim, run:
+
+bash
+sudo whoami
+It should return root without asking for a password. That confirms the NOPASSWD sudo rule works.
+
+Option B: Test without needing jim's password
+Use sudo -u jim from your current user (tony) to run the test directly:
+
+bash
+sudo -u jim sudo whoami
+This runs sudo whoami as jim. If it prints root without prompting, the password-less sudo is correctly configured.
+
+Option C: SSH directly as jim (if allowed)
+If password authentication for SSH is enabled for jim:
+
+bash
+ssh jim@stapp01
+sudo whoami
+🧠 Key takeaway
+Command	What it does	Password prompt?
+su - jim	Switches to jim's shell	Yes — asks for jim's password (normal)
+sudo whoami (as jim)	Runs command as root via sudo	No — this is what NOPASSWD covers
+🔧 If you want to avoid the su password too (optional)
+That is a separate configuration (PAM/su restrictions) and is not part of the task requirement. The task only asked for password-less sudo, which your /etc/sudoers.d/jim file already achieves.
+
+✔️ Your configuration is correct
+Your visudo -c output shows:
+
+text
+/etc/sudoers.d/jim: parsed OK
+That means the sudoers file is valid. To confirm the NOPASSWD behavior, just run sudo whoami after logging in as jim — it should not prompt.
