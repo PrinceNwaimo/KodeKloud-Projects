@@ -1,0 +1,73 @@
+As per details shared by the development team, the new application release has some dependencies on the back end. 
+There are some packages/services that need to be installed on all app servers under Stratos Datacenter. As per requirements please perform the following steps:
+
+a. Install httpd package on all the application servers.
+
+b. Once installed, make sure it is enabled to start during boot.
+
+SOLUTION
+To install and enable the httpd service on all Nautilus application servers, run the following commands on each server. This is a standard task, and the commands are identical for all three app servers (stapp01, stapp02, stapp03).
+
+🔧 Step 1: Log in to each app server and run the commands
+For App Server 1 (stapp01)
+
+bash
+ssh tony@stapp01
+sudo yum install -y httpd
+sudo systemctl enable httpd
+sudo systemctl start httpd
+For App Server 2 (stapp02)
+
+bash
+ssh steve@stapp02
+sudo yum install -y httpd
+sudo systemctl enable httpd
+sudo systemctl start httpd
+For App Server 3 (stapp03)
+
+bash
+ssh banner@stapp03
+sudo yum install -y httpd
+sudo systemctl enable httpd
+sudo systemctl start httpd
+Note: The task explicitly requires the service to be enabled at boot. Starting the service immediately (systemctl start) is a good practice and confirms the installation works, but the critical requirement is systemctl enable httpd.
+
+🔁 Automating the Process (Optional)
+If you have SSH access from the jump host with password-less authentication, you can loop through all servers:
+
+bash
+#!/bin/bash
+
+SERVERS=("stapp01" "stapp02" "stapp03")
+USERS=("tony" "steve" "banner")
+
+for i in "${!SERVERS[@]}"; do
+  echo "Installing and enabling httpd on ${SERVERS[$i]}..."
+  ssh "${USERS[$i]}@${SERVERS[$i]}" 'sudo yum install -y httpd && sudo systemctl enable httpd && sudo systemctl start httpd'
+  echo "Done with ${SERVERS[$i]}."
+done
+✅ Verification
+On each server, verify that:
+
+The package is installed:
+
+bash
+rpm -qa | grep httpd
+The service is enabled at boot:
+
+bash
+systemctl is-enabled httpd
+Expected output: enabled
+
+The service is running:
+
+bash
+systemctl status httpd
+Expected output includes: Active: active (running)
+
+📋 Summary
+Step	Command	Purpose
+Install	sudo yum install -y httpd	Installs the Apache HTTP server package
+Enable at boot	sudo systemctl enable httpd	Ensures httpd starts automatically on system boot (required by task)
+Start now	sudo systemctl start httpd	Immediately starts the service (recommended for verification)
+After completing these steps on all three app servers, the httpd package will be installed and the service will be enabled to start during boot, as required by the development team.
