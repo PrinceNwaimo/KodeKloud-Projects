@@ -1,0 +1,98 @@
+The system admins team of xFusionCorp Industries has noticed intermittent issues with DNS resolution in several apps . 
+App Server 2 in Stratos Datacenter is having some DNS resolution issues, so we want to add some additional DNS nameservers on this server.
+
+As a temporary fix we have decided to go with Google public DNS (ipv4). Please make appropriate changes on this server.
+
+SOLUTION
+To add Google Public DNS nameservers to App Server 2 (stapp02) in the Stratos Datacenter, you need to modify the DNS resolver configuration. Google's public IPv4 DNS servers are 8.8.8.8 and 8.8.4.4.
+
+🔧 Step 1: Log in to App Server 2
+bash
+ssh steve@stapp02
+Use the appropriate sudo user for your environment (typically steve for stapp02).
+
+📝 Step 2: Add the Google DNS nameservers
+The simplest and most direct method is to edit /etc/resolv.conf:
+
+bash
+sudo vi /etc/resolv.conf
+Add (or update) the nameserver lines so the file looks like this:
+
+conf
+nameserver 8.8.8.8
+nameserver 8.8.4.4
+Alternatively, append the entries non-interactively:
+
+bash
+echo "nameserver 8.8.8.8" | sudo tee -a /etc/resolv.conf
+echo "nameserver 8.8.4.4" | sudo tee -a /etc/resolv.conf
+🔒 Step 3: Make the change persistent (recommended)
+On RHEL/CentOS systems, /etc/resolv.conf is often managed by NetworkManager, which means the file may be regenerated and your manual edits overwritten after a reboot or network restart. To persist the DNS settings, update the active network connection via nmcli.
+
+Identify the active connection name:
+
+bash
+nmcli -t -f NAME,DEVICE connection show --active
+Example output:
+
+text
+System eth0:eth0
+Set the DNS servers on that connection (replace "System eth0" with your actual connection name):
+
+bash
+sudo nmcli connection modify "System eth0" ipv4.dns "8.8.8.8 8.8.4.4"
+sudo nmcli connection modify "System eth0" ipv4.ignore-auto-dns yes
+Reapply the connection:
+
+bash
+sudo nmcli connection up "System eth0"
+This ensures the DNS settings survive reboots and NetworkManager restarts.
+
+Note: If your environment does not use NetworkManager (e.g., a minimal container), Step 2 alone is sufficient, and you may also want to prevent other tools from overwriting the file with sudo chattr +i /etc/resolv.conf (use with caution, as this makes the file immutable).
+
+✅ Step 4: Verify the configuration
+Check the contents of /etc/resolv.conf:
+
+bash
+cat /etc/resolv.conf
+Expected output should include:
+
+conf
+nameserver 8.8.8.8
+nameserver 8.8.4.4
+Test DNS resolution using the new nameservers:
+
+bash
+# Query Google DNS directly
+dig @8.8.8.8 google.com +short
+
+# Query using the system resolver
+getent hosts google.com
+If both commands return valid IP addresses without errors, DNS resolution is working.
+
+📋 Summary of Commands
+bash
+# 1. Log in
+ssh steve@stapp02
+
+# 2. Add Google DNS to /etc/resolv.conf
+echo "nameserver 8.8.8.8" | sudo tee -a /etc/resolv.conf
+echo "nameserver 8.8.4.4" | sudo tee -a /etc/resolv.conf
+
+# 3. (Recommended) Persist via NetworkManager
+nmcli -t -f NAME,DEVICE connection show --active
+sudo nmcli connection modify "<CONNECTION_NAME>" ipv4.dns "8.8.8.8 8.8.4.4"
+sudo nmcli connection modify "<CONNECTION_NAME>" ipv4.ignore-auto-dns yes
+sudo nmcli connection up "<CONNECTION_NAME>"
+
+# 4. Verify
+cat /etc/resolv.conf
+dig @8.8.8.8 google.com +short
+💡 Key Points
+Item	Detail
+Google Public DNS (IPv4)	8.8.8.8 (primary) and 8.8.4.4 (secondary)
+Config file	/etc/resolv.conf
+Directive	nameserver <IP>
+Persistence	Use nmcli on NetworkManager-managed systems to prevent the file from being overwritten
+Verification	dig @8.8.8.8 and getent hosts
+After completing these steps, App Server 2 will use Google Public DNS for name resolution, which should resolve the intermittent DNS issues as a temporary fix.
