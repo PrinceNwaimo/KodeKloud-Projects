@@ -1,0 +1,389 @@
+Some users of the monitoring app have reported issues with xFusionCorp Industries mail server. 
+They have a mail server in Stork DC where they are using postfix mail transfer agent. Postfix service seems to fail. 
+Try to identify the root cause and fix it.
+
+SOLUTION
+To diagnose and fix a failing Postfix service on the Stork DC mail server, you need to systematically check the service status, logs, and configuration. The most common root causes in this scenario are configuration errors in /etc/postfix/main.cf (often the duplicate/invalid entries we saw earlier), hostname issues, or a missing critical parameter.
+
+🔍 Step 1: Check the service status and the exact failure reason
+bash
+sudo systemctl status postfix
+Look at the Active: line and the last few log lines. Then pull the full recent logs:
+
+bash
+sudo journalctl -u postfix --no-pager -n 50
+Also check the traditional mail log:
+
+bash
+sudo tail -n 50 /var/log/maillog
+What to look for:
+
+fatal: messages (these are the real root cause)
+
+warning: messages (often clues)
+
+Job for postfix.service failed because the control process exited with error code
+
+🔍 Step 2: Validate the configuration file
+Postfix has a built-in checker that will point directly at the problem line:
+
+bash
+sudo postfix check
+This is the most important diagnostic command. Common outputs include:
+
+Error message	Root cause	Fix
+fatal: parameter "myhostname" is not defined	Missing myhostname in main.cf	Add myhostname = mail.stratos.xfusioncorp.com
+fatal: bad string length / fatal: bad boolean	Syntax error on a specific line	Fix that line
+warning: ... overriding earlier entry ...	Duplicate parameters	Comment out the older duplicate
+fatal: open database /etc/postfix/...: No such file	Missing hash/map file	Run postmap or remove the reference
+fatal: chroot directory ...	Wrong queue_directory	Fix queue_directory
+🔍 Step 3: Check for the most common root causes
+Run these checks in order:
+
+a. Hostname resolves correctly
+
+bash
+hostname -f
+This must return a FQDN (e.g., stmail01.stratos.xfusioncorp.com). If it returns localhost or a short name, Postfix may complain. Fix it in /etc/hostname and /etc/hosts:
+
+bash
+sudo hostnamectl set-hostname stmail01.stratos.xfusioncorp.com
+Ensure /etc/hosts has:
+
+conf
+127.0.0.1   localhost localhost.localdomain
+<server-ip> stmail01.stratos.xfusioncorp.com stmail01
+b. Critical parameters exist in main.cf
+
+bash
+sudo grep -E '^(myhostname|mydomain|myorigin|inet_interfaces|inet_protocols|mydestination|home_mailbox)' /etc/postfix/main.cf
+All of these must be present and valid. Missing myhostname is the #1 cause of Postfix failing to start.
+
+c. No duplicate/conflicting parameters
+
+bash
+sudo grep -nE '^(inet_interfaces|inet_protocols|mydestination|myhostname)' /etc/postfix/main.cf
+Each parameter should appear once. If you see duplicates (like the earlier overriding earlier entry warnings), comment out the older ones.
+
+d. Port 25 is not already in use
+
+bash
+sudo ss -tlnp | grep :25
+If another MTA (e.g., sendmail, exim) is holding port 25, Postfix will fail. Stop/disable the conflicting service:
+
+bash
+sudo systemctl stop sendmail
+sudo systemctl disable sendmail
+e. Permissions on Postfix directories
+
+bash
+sudo ls -ld /var/spool/postfix /var/lib/postfix /etc/postfix
+Ownership should be root:root for /etc/postfix, and postfix:postfix for the spool directory. If wrong:
+
+bash
+sudo chown -R postfix:postfix /var/spool/postfix
+sudo chown -R root:root /etc/postfix
+sudo chmod 755 /etc/postfix
+f. SELinux (if enabled) blocking Postfix
+
+bash
+getenforce
+sudo ausearch -m avc -ts recent | grep postfix
+If SELinux is Enforcing and blocking, either set it permissive for testing or restore contexts:
+
+bash
+sudo restorecon -Rv /etc/postfix /var/spool/postfix
+🔧 Step 4: Fix and restart
+Once sudo postfix check returns no output (clean), restart the service:
+
+bash
+sudo systemctl restart postfix
+sudo systemctl status postfix
+🧪 Step 5: Verify it's actually working
+bash
+# Confirm the process is listening on port 25
+sudo ss -tlnp | grep :25
+
+# Confirm the queue is manageable
+sudo mailq
+
+# Send a test mail to the local user
+echo "Test after fix" | mail -s "Postfix Fix Test" javed@stratos.xfusioncorp.com
+sudo mailq          # should be empty
+sudo ls -l /home/javed/Maildir/new/   # should show the delivered message
+📋 Most likely root cause in this lab
+Given the earlier warnings you saw:
+
+text
+warning: /etc/postfix/main.cf, line 742: overriding earlier entry: inet_interfaces=localhost
+warning: /etc/postfix/main.cf, line 743: overriding earlier entry: inet_protocols=all
+warning: /etc/postfix/main.cf, line 744: overriding earlier entry: mydestination=...
+The likely failure is one of:
+
+Duplicate parameters in main.cf causing a parsing conflict — clean them up (comment out the earlier ones).
+
+myhostname missing or set to an invalid value — add/fix myhostname = mail.stratos.xfusioncorp.com.
+
+inet_interfaces set to a value that doesn't match any interface — set it to all.
+
+Run sudo postfix check first — it will tell you exactly which line is broken. Fix that line, restart, and the service will come up.
+
+✅ Quick fix checklist
+bash
+# 1. Diagnose
+sudo systemctl status postfix
+sudo postfix check
+sudo journalctl -u postfix -n 50 --no-pager
+
+# 2. Fix the reported line(s) in main.cf
+sudo vi /etc/postfix/main.cf
+
+# 3. Validate
+sudo postfix check
+
+# 4. Restart
+sudo systemctl restart postfix
+sudo systemctl status postfix
+
+# 5. Verify
+sudo ss -tlnp | grep :25
+echo "test" | mail -s "test" javed@stratos.xfusioncorp.com
+sudo mailq
+The key takeaway: sudo postfix check is your best friend here — it almost always names the exact parameter and line causing the failure. Fix that, and the service will start.
+
+Your output tells us a lot. Postfix is not failed — it's simply not running (inactive (dead) and disabled), and there are no logs at all, which means it has probably never been started successfully on this host (or syslog isn't running to write maillog).
+
+Let's diagnose in the right order.
+
+🔍 Step 1: Validate the config first
+Run Postfix's own checker — it will name the exact broken line if there is one:
+
+bash
+sudo postfix check
+No output → config is fine; the issue is that the service just isn't started.
+
+Output with fatal: → fix that line in /etc/postfix/main.cf before proceeding.
+
+🔍 Step 2: Try to start it and capture the exact error
+bash
+sudo systemctl start postfix
+sudo systemctl status postfix --no-pager
+If it fails, check for a fatal message:
+
+bash
+sudo postfix status
+sudo journalctl -u postfix --no-pager -n 50
+Since journalctl returned nothing earlier, the failure output may only appear at the moment you try to start it. That's why Step 2 is important — run status immediately after start.
+
+🔍 Step 3: Explain the missing /var/log/maillog
+/var/log/maillog is written by rsyslog, not by Postfix directly. If rsyslog isn't installed or running, you'll never get a maillog file — which matches what you're seeing. Check:
+
+bash
+systemctl status rsyslog --no-pager
+If rsyslog is inactive, start and enable it:
+
+bash
+sudo systemctl start rsyslog
+sudo systemctl enable rsyslog
+After that, Postfix messages will appear in /var/log/maillog once Postfix starts.
+
+If you prefer not to install/start rsyslog, you can still see Postfix messages in the journal with:
+
+bash
+sudo journalctl -t postfix -n 50 --no-pager
+(Postfix logs to syslog facility mail; if journald is receiving syslog, they'll show up under that tag.)
+
+🔧 Step 4: The most likely root causes (given your state)
+Since Postfix is disabled and has never run, the lab almost certainly has one of these in /etc/postfix/main.cf:
+
+a. Duplicate parameters (which you already saw earlier)
+bash
+sudo grep -nE '^(inet_interfaces|inet_protocols|mydestination|myhostname)' /etc/postfix/main.cf
+If any line appears twice, comment out the earlier one, keeping only the last (correct) entry. Then:
+
+bash
+sudo postfix check
+b. Missing myhostname
+bash
+sudo grep '^myhostname' /etc/postfix/main.cf
+If empty, add:
+
+bash
+sudo postconf -e 'myhostname = mail.stratos.xfusioncorp.com'
+c. A syntax error on a specific line
+sudo postfix check will tell you the line number — edit main.cf and fix it.
+
+d. Port 25 already held by another MTA
+bash
+sudo ss -tlnp | grep :25
+If something other than master/postfix is listening, stop it:
+
+bash
+sudo systemctl stop sendmail 2>/dev/null
+sudo systemctl disable sendmail 2>/dev/null
+🚀 Step 5: Start, enable, and verify
+bash
+# Validate
+sudo postfix check
+
+# Start and enable so it survives reboot
+sudo systemctl start postfix
+sudo systemctl enable postfix
+
+# Confirm it's running
+sudo systemctl status postfix --no-pager
+sudo postfix status
+Expected systemctl status output now:
+
+text
+Active: active (running)
+And postfix status should say:
+
+text
+postfix/postfix-script: the Postfix mail system is running: PID: <n>
+🧪 Step 6: End-to-end verification
+bash
+# Port 25 listening?
+sudo ss -tlnp | grep :25
+
+# Queue
+sudo mailq
+
+# Send a test mail
+echo "Test after fix" | mail -s "Postfix Fix Test" javed@stratos.xfusioncorp.com
+
+# Confirm delivery
+sudo mailq
+sudo ls -l /home/javed/Maildir/new/
+If mailq is empty and a file appears in /home/javed/Maildir/new/, Postfix is healthy.
+
+📋 What to do right now (minimal sequence)
+bash
+# 1. Validate config — this will likely reveal the root cause
+sudo postfix check
+
+# 2. If it reports a fatal on a line, fix that line:
+sudo vi /etc/postfix/main.cf
+
+# 3. Re-validate
+sudo postfix check
+
+# 4. Start + enable
+sudo systemctl start postfix
+sudo systemctl enable postfix
+
+# 5. Confirm
+sudo systemctl status postfix --no-pager
+sudo postfix status
+The single most useful next command is sudo postfix check — paste its output if it returns anything other than silence, and that will pinpoint the exact line that's preventing Postfix from starting.
+
+💡 Note: Active: inactive (dead) + disabled + zero journal entries strongly suggests Postfix was never started on this server, not that it crashed. So even a perfectly valid config just needs systemctl start postfix + systemctl enable postfix to satisfy the task — but run postfix check first to be safe.
+
+Good news — Postfix is now running successfully. The status output shows Active: active (running) with the master daemon and queue manager all up. Let's finish the job properly: clean up the duplicate warning, enable the service for persistence, and verify.
+
+🔍 Root cause summary
+Finding	Meaning
+Active: inactive (dead) + disabled	Postfix was stopped and not enabled — this is why mail was failing for the monitoring app users
+warning: line 135: overriding earlier entry: inet_interfaces=all	A duplicate inet_interfaces line exists in main.cf (both set to all). Cosmetic, but messy
+rsyslog.service not found	rsyslog isn't installed — so /var/log/maillog won't exist. Not a problem: journald captures Postfix logs instead
+So the fix is: start the service (done), clean the duplicate, and enable it so it survives reboot.
+
+🧹 Step 1: Clean up the duplicate inet_interfaces entry
+Find both occurrences:
+
+bash
+sudo grep -n 'inet_interfaces' /etc/postfix/main.cf
+You'll see something like:
+
+text
+95:inet_interfaces = all        ← earlier (duplicate)
+135:inet_interfaces = all       ← later (wins)
+Edit the file and comment out the earlier one (e.g., line 95):
+
+bash
+sudo vi /etc/postfix/main.cf
+Change:
+
+conf
+inet_interfaces = all
+to:
+
+conf
+#inet_interfaces = all
+Keep only the line 135 entry. Then validate:
+
+bash
+sudo postfix check
+It should now return completely silent — no warnings.
+
+🔁 Step 2: Restart Postfix to apply the clean config
+bash
+sudo systemctl restart postfix
+sudo systemctl status postfix --no-pager
+Confirm no more warning: lines appear in the status output.
+
+🔒 Step 3: Enable Postfix for persistence (critical)
+The earlier status showed disabled — meaning it won't start on boot. Fix that:
+
+bash
+sudo systemctl enable postfix
+Verify:
+
+bash
+systemctl is-enabled postfix
+Expected: enabled
+
+🔥 Step 4: Open the SMTP port in the firewall (if firewalld is active)
+bash
+sudo firewall-cmd --permanent --add-port=25/tcp
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-ports
+Skip this if firewalld isn't running (systemctl is-active firewalld).
+
+🧪 Step 5: End-to-end verification
+a. Confirm Postfix is listening on port 25
+bash
+sudo ss -tlnp | grep :25
+Expected: a master process listening on 0.0.0.0:25 (or *:25).
+
+b. Check the mail queue (should be empty)
+bash
+sudo mailq
+Expected: Mail queue is empty
+
+c. Send a test mail and confirm delivery
+bash
+echo "Post-fix test" | mail -s "Postfix Fix Verification" javed@stratos.xfusioncorp.com
+
+# Queue should be empty after delivery
+sudo mailq
+
+# Message should land in Maildir (use sudo — Maildir is 700)
+sudo ls -l /home/javed/Maildir/new/
+
+# Read the message content
+sudo cat /home/javed/Maildir/new/<filename>
+d. Check logs via journald (since rsyslog isn't installed)
+bash
+sudo journalctl -u postfix -n 30 --no-pager
+You should see daemon started -- version 3.5.25 with no warnings.
+
+📋 Final state checklist
+Requirement	Status	Command to verify
+Postfix running	✅	systemctl is-active postfix → active
+Postfix enabled at boot	⬜ → run Step 3	systemctl is-enabled postfix → enabled
+No config warnings	⬜ → run Step 1–2	sudo postfix check → silent
+Listening on port 25	✅	sudo ss -tlnp | grep :25
+Mail delivery works	✅	sudo mailq → empty after test
+Port 25 open (firewall)	⬜ → run Step 4	firewall-cmd --list-ports
+💡 Note on the missing /var/log/maillog
+Since rsyslog isn't installed on this host, don't bother with maillog. Use journald instead:
+
+bash
+sudo journalctl -u postfix --no-pager          # service-level logs
+sudo journalctl -t postfix --no-pager          # Postfix-tagged messages
+sudo journalctl -f -u postfix                  # follow live
+If you want a traditional maillog file, you'd need to install rsyslog (sudo dnf install -y rsyslog then sudo systemctl enable --now rsyslog) — but that's outside the scope of this task and not needed to fix the mail server.
+
+🎯 Bottom line
+The mail server was failing because Postfix was stopped and disabled, not because of a broken config — it started fine on the first try. The duplicate inet_interfaces warning is cosmetic; clean it up, run postfix check until silent, systemctl enable postfix, and the server is fully fixed and persistent across reboots.
