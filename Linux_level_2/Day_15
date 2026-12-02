@@ -1,0 +1,195 @@
+xFusionCorp Industries has planned to set up a common email server in Stork DC. 
+After several meetings and recommendations they have decided to use postfix as their mail transfer agent and dovecot as an IMAP/POP3 server. We would like you to perform the following steps:
+1. Install and configure postfix on Stork DC mail server.
+2. Create an email account javed@stratos.xfusioncorp.com identified by dCV3szSGNA.
+3. Set its mail directory to /home/javed/Maildir.
+4. Install and configure dovecot on the same server.
+
+SOLUTION
+Based on your requirements, here is a step-by-step guide to configure Postfix and Dovecot on your Stork DC mail server (assuming a RHEL/CentOS-based system, as is standard for Stratos DC). The setup uses a system user model, meaning the email account javed will be a local Linux user with a Maildir in their home directory.
+
+📦 Step 1: Install Postfix, Dovecot, and SASL
+Install the required packages. cyrus-sasl is included to provide SMTP authentication support for Postfix.
+
+bash
+sudo yum install -y postfix dovecot cyrus-sasl
+📧 Step 2: Configure Postfix
+Edit the main Postfix configuration file, /etc/postfix/main.cf, to set the domain, enable Maildir storage, and configure SASL authentication.
+
+bash
+sudo vi /etc/postfix/main.cf
+Ensure or add the following key parameters. Replace mail.stratos.xfusioncorp.com with the actual FQDN of your server if it differs.
+
+ini
+myhostname = mail.stratos.xfusioncorp.com
+mydomain = stratos.xfusioncorp.com
+myorigin = $mydomain
+inet_interfaces = all
+inet_protocols = ipv4
+mydestination = $myhostname, localhost.$mydomain, localhost, $mydomain
+
+# Store mail in Maildir format
+home_mailbox = Maildir/
+
+# SASL authentication settings
+smtpd_sasl_type = cyrus
+smtpd_sasl_path = smtpd
+smtpd_sasl_auth_enable = yes
+smtpd_recipient_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination
+👤 Step 3: Create the Email User javed
+Create the system user and set the specified password. The -m flag ensures the home directory (/home/javed) is created.
+
+bash
+sudo useradd -m javed
+echo "javed:dCV3szSGNA" | sudo chpasswd
+Next, create the Maildir structure inside the user's home directory and set the correct ownership and permissions.
+
+bash
+sudo mkdir -p /home/javed/Maildir/{cur,new,tmp}
+sudo chown -R javed:javed /home/javed/Maildir
+sudo chmod -R 700 /home/javed/Maildir
+📥 Step 4: Configure Dovecot
+Configure Dovecot to enable IMAP/POP3 protocols and to use the Maildir format for mail retrieval.
+
+Enable Protocols: Edit /etc/dovecot/dovecot.conf and ensure the protocols line includes both imap and pop3.
+
+bash
+sudo vi /etc/dovecot/dovecot.conf
+ini
+protocols = imap pop3
+Set Mail Location: Edit /etc/dovecot/conf.d/10-mail.conf to point to the Maildir in the user's home directory.
+
+bash
+sudo vi /etc/dovecot/conf.d/10-mail.conf
+Find the mail_location line and set it to:
+
+ini
+mail_location = maildir:~/Maildir
+Authentication (Optional for plaintext): For a basic setup without TLS, you may need to allow plaintext authentication. Edit /etc/dovecot/conf.d/10-auth.conf and set disable_plaintext_auth = no.
+
+bash
+sudo vi /etc/dovecot/conf.d/10-auth.conf
+ini
+disable_plaintext_auth = no
+auth_mechanisms = plain login
+🚀 Step 5: Start and Enable Services
+Start both services and enable them to start automatically on boot.
+
+bash
+sudo systemctl enable postfix dovecot
+sudo systemctl start postfix dovecot
+🔥 Step 6: Configure Firewall (if applicable)
+If firewalld is active on the server, open the standard mail ports to allow client connections.
+
+bash
+sudo firewall-cmd --permanent --add-port=25/tcp   # SMTP
+sudo firewall-cmd --permanent --add-port=110/tcp  # POP3
+sudo firewall-cmd --permanent --add-port=143/tcp  # IMAP
+sudo firewall-cmd --reload
+✅ Step 7: Verification
+Check Service Status:
+
+bash
+systemctl status postfix
+systemctl status dovecot
+Test Local Delivery: Send a test email to the new account and verify it lands in the Maildir.
+
+bash
+echo "Test email body" | mail -s "Test Subject" javed@stratos.xfusioncorp.com
+ls -l /home/javed/Maildir/new/
+📋 Summary of Key Configurations
+Component	Configuration	Purpose
+Postfix	home_mailbox = Maildir/	Tells Postfix to deliver mail in Maildir format.
+User javed	useradd -m javed	Creates the system user and home directory.
+Maildir	/home/javed/Maildir/{cur,new,tmp}	The actual storage location for the user's emails.
+Dovecot	protocols = imap pop3	Enables IMAP and POP3 services for mail retrieval.
+Dovecot	mail_location = maildir:~/Maildir	Points Dovecot to the correct mail storage path.
+
+You have two separate issues here — neither is fatal, but both need attention to complete the task correctly.
+
+🔍 Issue 1: Permission denied on /home/javed/Maildir/new/
+This is not a real failure. You created the Maildir with:
+
+bash
+sudo chmod -R 700 /home/javed/Maildir
+That means only javed can access it — and you're listing it as groot. The Permission denied is expected and correct. Mail delivery itself runs as the javed user, so it can still write there fine.
+
+✅ Correct way to verify delivery:
+
+bash
+# As root, bypass permission checks on listing
+sudo ls -l /home/javed/Maildir/new/
+
+# Or check what's actually in the user's mailbox
+sudo -u javed ls -l /home/javed/Maildir/new/
+
+# Or check the mail queue to confirm the message was processed
+sudo mailq
+If /home/javed/Maildir/new/ contains a file (e.g., 1733...stmail01), the mail was delivered successfully — the permission error was just from your listing command.
+
+⚠️ If the new/ directory is empty, the message may still be sitting in the queue. Run sudo mailq to see. If the queue is empty but no file exists, then delivery actually failed — see Issue 2.
+
+⚠️ Issue 2: Postfix "overriding earlier entry" warnings
+These lines in /etc/postfix/main.cf are duplicated:
+
+text
+line 742: inet_interfaces=localhost   (earlier)   → overridden by line 742: inet_interfaces=all
+line 743: inet_protocols=all          (earlier)   → overridden by line 743: inet_protocols=all
+line 744: mydestination=...           (earlier)   → overridden by line 744: ...
+This usually happens because you appended settings instead of replacing the defaults that already existed in the file. Postfix takes the last occurrence, so the effective values are the ones at lines 742–744 — which is actually what you want (inet_interfaces = all). The warnings are cosmetic, but they mean the file is messy and the "earlier" lines are dead weight.
+
+🛠️ Find and clean up the duplicates
+bash
+# Find all occurrences of the duplicated parameters with line numbers
+sudo grep -n '^inet_interfaces'   /etc/postfix/main.cf
+sudo grep -n '^inet_protocols'    /etc/postfix/main.cf
+sudo grep -n '^mydestination'     /etc/postfix/main.cf
+You'll see something like:
+
+text
+98:inet_interfaces = localhost          ← original default (delete or comment)
+742:inet_interfaces = all               ← your addition (keep)
+Edit the file and remove/comment out the earlier duplicate lines, keeping only the ones you want. For example, comment them with #:
+
+bash
+sudo vi /etc/postfix/main.cf
+# Comment out the older duplicates (e.g., lines 98, 99, 100)
+Then validate the config (Postfix has a built-in checker):
+
+bash
+sudo postfix check
+No output = clean config.
+
+🔄 Restart Postfix to apply all changes
+If you edited main.cf after starting Postfix, the running daemon is still using the old settings. Restart it:
+
+bash
+sudo systemctl restart postfix
+sudo systemctl status postfix
+✅ Re-test end-to-end
+bash
+# 1. Send a test mail
+echo "Test email body" | mail -s "Test Subject" javed@stratos.xfusioncorp.com
+
+# 2. Check the queue (should be empty if delivered)
+sudo mailq
+
+# 3. Verify the message landed in Maildir (as root, so no permission error)
+sudo ls -l /home/javed/Maildir/new/
+
+# 4. Read the message content
+sudo cat /home/javed/Maildir/new/<filename>
+You should see something like:
+
+text
+-rw-------. 1 javed javed 512 Dec  2 16:30 1733...stmail01
+and the file content will contain your test email.
+
+📋 Summary table
+Problem	Cause	Fix
+Permission denied on ls	Maildir is 700, you listed as groot	Use sudo ls -l /home/javed/Maildir/new/
+"overriding earlier entry" warnings	Duplicate params in main.cf	grep -n to find, comment out older duplicates, sudo postfix check
+Possible stale config	Postfix not restarted after edits	sudo systemctl restart postfix
+Verify delivery	—	sudo mailq + sudo ls -l /home/javed/Maildir/new/
+Once the new/ directory contains the message file and mailq is empty, the Postfix + Dovecot + Maildir setup is working correctly and the task is complete.
+
