@@ -1,0 +1,60 @@
+During the weekly meeting, the Nautilus DevOps team discussed about the automation and configuration management solutions that they want to implement. 
+While considering several options, the team has decided to go with Ansible for now due to its simple setup and minimal pre-requisites. 
+The team wanted to start testing using Ansible, so they have decided to use jump host as an Ansible controller to test different kind of tasks on rest of the servers.
+
+Install ansible version 4.9.0 on Jump host using pip3 only. Make sure Ansible binary is available globally on this system, i.e all users on this system are able to run Ansible commands.
+
+SOLUTION
+To install Ansible 4.9.0 on the jump host using pip3 and make the ansible command available globally, follow these steps.
+
+🔧 Step 1: Ensure pip3 is available
+The task specifies using pip3 only, so pip3 must already be present. If it is not, install it first (the exact command depends on the OS, but on RHEL/CentOS-based systems it is typically sudo yum install python3-pip -y).
+
+📦 Step 2: Install Ansible 4.9.0 globally with pip3
+Use the --prefix=/usr/local flag so that the ansible executable is placed in /usr/local/bin, a directory that is accessible to all users on the system.
+
+bash
+sudo pip3 install ansible==4.9.0 --prefix=/usr/local
+Why --prefix=/usr/local?
+Without this flag, pip3 may install the binary into a user-specific location (e.g., ~/.local/bin) or into a directory that is not in the default PATH for all users. The --prefix=/usr/local option ensures the binary lands in /usr/local/bin, which is a standard system-wide location.
+
+🌐 Step 3: Ensure /usr/local/bin is in the global PATH
+In most environments /usr/local/bin is already part of the default PATH. However, to guarantee that all users (including those using sudo or non-interactive shells) can run ansible, you can explicitly add it via a profile script.
+
+Create a file under /etc/profile.d/:
+
+bash
+echo 'export PATH=$PATH:/usr/local/bin' | sudo tee /etc/profile.d/ansible.sh
+sudo chmod +x /etc/profile.d/ansible.sh
+Then reload the profile (or simply open a new shell):
+
+bash
+source /etc/profile
+This step is recommended because some minimal environments or sudo configurations may not include /usr/local/bin by default, and the goal is to make Ansible available to every user.
+
+✅ Step 4: Verify the installation
+Check that the correct version is installed and that the binary is globally accessible.
+
+bash
+ansible --version
+You should see output indicating Ansible 4.9.0 (the underlying ansible-core version will be something like 2.11.x).
+
+To confirm global availability, you can also test from another user account (e.g., switch to a non-root user and run ansible --version) or run it with sudo:
+
+bash
+sudo ansible --version
+Both commands should succeed without any “command not found” errors.
+
+📋 Summary of commands
+bash
+# 1. Install Ansible 4.9.0 globally
+sudo pip3 install ansible==4.9.0 --prefix=/usr/local
+
+# 2. (Optional but recommended) Ensure /usr/local/bin is in the global PATH
+echo 'export PATH=$PATH:/usr/local/bin' | sudo tee /etc/profile.d/ansible.sh
+sudo chmod +x /etc/profile.d/ansible.sh
+source /etc/profile
+
+# 3. Verify
+ansible --version
+After these steps, the jump host is ready to act as an Ansible control node, and every user on the system can run Ansible commands without path issues.
