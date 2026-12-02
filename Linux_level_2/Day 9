@@ -1,0 +1,127 @@
+The Nautilus production support team and security team had a meeting last month in which they decided to use local yum repositories for maintaing packages needed for their servers. 
+For now they have decided to configure a local yum repo on Nautilus Backup Server. 
+This is one of the pending items from last month, so please configure a local yum repository on Nautilus Backup Server as per details given below.
+
+a. We have some packages already present at location /packages/downloaded_rpms/ on Nautilus Backup Server.
+
+b. Create a yum repo named epel_local and make sure to set Repository ID to epel_local. Configure it to use package's location /packages/downloaded_rpms/.
+
+c. Install package samba from this newly created repo.
+
+SOLUTION
+To configure a local YUM repository on the Nautilus Backup Server and install Samba from it, you'll need to create a repository configuration file and then use YUM to install the package. The steps below are based on a standard KodeKloud lab solution for this exact task.
+
+🔧 Step 1: Log in to the Backup Server
+First, access the Nautilus Backup Server. From the jump host, SSH into stbkp01 using the appropriate credentials.
+
+bash
+ssh clint@stbkp01
+Use the password provided in your lab environment (the example uses H@wk3y3).
+
+📝 Step 2: Create the Local YUM Repository File
+Create a new repository file in /etc/yum.repos.d/. The repository ID must be epel_local, and the base URL must point to the local packages directory.
+
+bash
+sudo vi /etc/yum.repos.d/epel_local.repo
+Add the following content to the file:
+
+ini
+[epel_local]
+name=epel_local
+baseurl=file:///packages/downloaded_rpms/
+enabled=1
+gpgcheck=0
+Key parameters explained:
+
+[epel_local]: This is the unique Repository ID required by the task.
+
+baseurl=file:///packages/downloaded_rpms/: Tells YUM to use the local directory as the package source. The triple slash (file:///) is important for local filesystem paths.
+
+gpgcheck=0: Disables GPG signature checking, which is common for local, internally managed repositories.
+
+🔄 Step 3: Clean and Refresh YUM
+After creating the repo file, clear the YUM cache and refresh the repository list to ensure the new repo is recognized.
+
+bash
+sudo yum clean all
+sudo yum repolist
+In the output of yum repolist, you should see epel_local listed as an enabled repository.
+
+📦 Step 4: Install Samba from the New Repository
+Now install the samba package. YUM will automatically use the epel_local repository because it is the only one that provides this package in the local directory.
+
+bash
+sudo yum install -y samba
+✅ Step 5: Verify the Installation
+Confirm that Samba has been installed successfully.
+
+bash
+rpm -qa | grep samba
+You should see a list of installed Samba-related packages (e.g., samba-4.23.5-6.el9.x86_64).
+
+📋 Summary of Commands
+bash
+# 1. Log in
+ssh clint@stbkp01
+
+# 2. Create repo file
+sudo vi /etc/yum.repos.d/epel_local.repo
+# (paste the [epel_local] configuration block)
+
+# 3. Refresh YUM
+sudo yum clean all
+sudo yum repolist
+
+# 4. Install Samba
+sudo yum install -y samba
+
+# 5. Verify
+rpm -qa | grep samba
+By following these steps, the local repository epel_local will be configured on the Nautilus Backup Server, and the samba package will be installed from it as required.
+The error No such file or directory when trying to save epel_local.repo almost always means the target directory, /etc/yum.repos.d/, does not exist on your system. This can happen in minimal or containerized environments where the standard YUM/DNF configuration directory hasn't been created.
+
+Here’s how to fix it and complete your repository setup.
+
+🛠️ Step 1: Create the missing directory
+Create the /etc/yum.repos.d/ directory with the correct permissions. Using sudo mkdir -p will create any necessary parent directories as well.
+
+bash
+sudo mkdir -p /etc/yum.repos.d
+📝 Step 2: Retry creating the repository file
+Now that the directory exists, open your editor again to create the repo file. The command should now work without error.
+
+bash
+sudo vi /etc/yum.repos.d/epel_local.repo
+Paste the same configuration block as before:
+
+ini
+[epel_local]
+name=epel_local
+baseurl=file:///packages/downloaded_rpms/
+enabled=1
+gpgcheck=0
+Save and exit the file.
+
+🔍 Step 3: Verify and refresh
+Confirm the file was created successfully and then clean the YUM cache so it recognizes the new repository.
+
+bash
+# Check the file exists
+ls -l /etc/yum.repos.d/epel_local.repo
+
+# Refresh YUM
+sudo yum clean all
+sudo yum repolist
+You should see epel_local listed in the output of yum repolist.
+
+📦 Step 4: Install Samba
+Proceed with installing the Samba package from your newly configured local repository.
+
+bash
+sudo yum install -y samba
+💡 Additional Notes
+Directory Location: On some newer systems (especially those using dnf), the repository directory might be /etc/distro.repos.d/ or /etc/dnf/repos.d/. However, /etc/yum.repos.d/ is still the most common and is the correct path for the vast majority of RHEL/CentOS-based systems.
+
+Root Privileges: The error can also occur if you are not using sudo and do not have write permissions to /etc/. The commands above use sudo to ensure proper access.
+
+
