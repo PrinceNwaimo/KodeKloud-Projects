@@ -1,0 +1,42 @@
+During a routine security audit, the team identified an issue on the Nautilus App Server. 
+Some malicious content was identified within the website code. After digging into the issue they found that there might be more infected files. 
+Before doing a cleanup they would like to find all similar files and copy them to a safe location for further investigation. Accomplish the task as per the following requirements:
+
+a. On App Server 1 at location /var/www/html/blog find out all files (not directories) having .css extension.
+b. Copy all those files along with their parent directory structure to location /blog on same server.
+c. Please make sure not to copy the entire /var/www/html/blog directory content.
+
+SOLUTION
+To complete this on App Server 1 (stapp01), log in and run the following as a user with sudo privileges.
+
+1. Log in to App Server 1
+bash
+ssh tony@stapp01
+2. Create the safe location /blog
+bash
+sudo mkdir -p /blog
+3. Find all .css files and copy them with their parent directory structure
+bash
+sudo find /var/www/html/blog -type f -name "*.css" -exec cp --parents {} /blog \;
+Explanation:
+
+-type f → only regular files, not directories
+
+-name "*.css" → only files ending in .css
+
+cp --parents → preserves the parent directory structure
+
+{} → each matched file
+
+/blog → destination
+
+This will copy files into paths like:
+
+text
+/blog/var/www/html/blog/<subdirs>/<file>.css
+It does not copy the entire /var/www/html/blog directory content—only the matched .css files and the necessary parent directories.
+
+4. Verify the copied files
+bash
+sudo find /blog -type f
+You should see only the .css files that were found under /var/www/html/blog, preserved with their original directory structure.
