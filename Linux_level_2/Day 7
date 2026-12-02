@@ -1,0 +1,48 @@
+As per new application requirements shared by the Nautilus project development team, serveral new packages need to be installed on all app servers in Stratos Datacenter. 
+Most of them are completed except for traceroute.
+
+Therefore, install the traceroute package on all app-servers.
+
+SOLUTION
+To install the traceroute package on all Nautilus app servers, you can run the installation command on each server. The exact command depends on the OS family of the app servers, but most Stratos Datacenter environments use RHEL/CentOS-based systems.
+
+📦 Install traceroute on Each App Server
+Log in to each server and run the appropriate command:
+
+For RHEL/CentOS-based servers (most likely in Stratos DC):
+
+bash
+sudo yum install -y traceroute
+(Alternatively, you can use sudo dnf install -y traceroute on newer versions.)
+
+For Ubuntu/Debian-based servers (if applicable):
+
+bash
+sudo apt update && sudo apt install -y traceroute
+```[reference:2]
+🔁 Automating Across All App Servers
+If you have SSH access from a central host (e.g., the jump host) and the necessary credentials, you can use a simple loop to install traceroute on all three app servers at once.
+
+bash
+#!/bin/bash
+
+# List of app servers
+SERVERS=("stapp01" "stapp02" "stapp03")
+
+for server in "${SERVERS[@]}"; do
+  echo "Installing traceroute on $server..."
+
+  # Replace 'username' with the appropriate sudo user for each server
+  # (e.g., tony for stapp01, steve for stapp02, banner for stapp03)
+  ssh username@"$server" 'sudo yum install -y traceroute'
+
+  echo "Done with $server."
+done
+Note: Adjust the username in the ssh command as needed for each server (e.g., tony@stapp01, steve@stapp02, banner@stapp03).
+
+✅ Verification
+After installation, you can verify that traceroute is available on each server by running:
+
+bash
+traceroute --version
+You should see the version information for the tool.
