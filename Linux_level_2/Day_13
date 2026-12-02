@@ -1,0 +1,89 @@
+To secure our Nautilus infrastructure in Stratos Datacenter, we have decided to install and configure firewalld on one of the app servers named App Server 1. 
+We have Apache and Nginx services running on these apps. Nginx is running as a reverse proxy server for Apache. 
+We might have more robust firewall settings in the future, but for now we have decided to go with the given requirements listed below:
+a. Allow all incoming connections on Nginx port, i.e 80.
+
+b. Block all incoming connections on Apache port, i.e 8085.
+
+c. All rules must be permanent.
+
+d. Zone should be public.
+
+e. If Apache or Nginx services aren't running already, please make sure to start them.
+
+SOLUTION
+To secure App Server 1 (stapp01) as required, you'll install and configure firewalld, set the public zone as default, allow Nginx on port 80, block Apache on port 8085 using a permanent rich rule, and ensure both services are running. The steps below are based on a standard implementation for this exact scenario.
+
+🔧 Step 1: Log in and gain root privileges
+bash
+ssh tony@stapp01
+sudo su -
+📦 Step 2: Install and start firewalld
+Install the package, then start and enable the service so it persists across reboots.
+
+bash
+yum install -y firewalld
+systemctl start firewalld
+systemctl enable firewalld
+🌐 Step 3: Set the default zone to public
+Configure the default zone as required and verify it.
+
+bash
+firewall-cmd --set-default-zone=public
+firewall-cmd --get-default-zone
+✅ Step 4: Allow incoming connections on Nginx port (80)
+Add a permanent rule to open TCP port 80 in the public zone.
+
+bash
+firewall-cmd --zone=public --add-port=80/tcp --permanent
+🚫 Step 5: Block incoming connections on Apache port (8085)
+First, remove any existing port rule for 8085 to avoid conflicts. Then add a rich rule with the drop action to silently discard traffic on that port. Both commands must include --permanent.
+
+bash
+firewall-cmd --zone=public --remove-port=8085/tcp --permanent
+firewall-cmd --zone=public --add-rich-rule='rule family="ipv4" port port="8085" protocol="tcp" drop' --permanent
+🔄 Step 6: Reload the firewall
+Apply all permanent rules by reloading firewalld.
+
+bash
+firewall-cmd --reload
+⚙️ Step 7: Ensure Apache and Nginx are running
+Since Nginx acts as a reverse proxy for Apache, Apache must listen on port 8085 (not the default 80) to avoid a port conflict with Nginx.
+
+a. Configure Apache to listen on 8085 (if it isn't already):
+
+bash
+sed -i 's/^Listen 80/Listen 8085/' /etc/httpd/conf/httpd.conf
+b. Start and enable both services:
+
+bash
+systemctl start httpd
+systemctl enable httpd
+systemctl start nginx
+systemctl enable nginx
+🔍 Step 8: Verify the configuration
+Confirm the firewall rules and service status.
+
+bash
+# Firewall: default zone, open ports, and rich rules
+firewall-cmd --get-default-zone
+firewall-cmd --zone=public --list-ports
+firewall-cmd --zone=public --list-rich-rules
+
+# Services: active and enabled
+systemctl is-active httpd
+systemctl is-active nginx
+systemctl is-enabled httpd
+systemctl is-enabled nginx
+
+# Listening ports
+ss -tlnp | grep -E ':80|:8085'
+📋 Summary of rules
+Requirement	Rule / Action	Command key
+Allow Nginx (80)	Open 80/tcp	--add-port=80/tcp --permanent
+Block Apache (8085)	Drop 8085/tcp (rich rule)	--add-rich-rule='rule ... drop' --permanent
+All rules permanent	--permanent flag + --reload	Applied in Steps 4–6
+Zone = public	Default zone set to public	--set-default-zone=public
+Services running	Start & enable httpd and nginx	systemctl start/enable
+After these steps, port 80 will be open for Nginx, port 8085 will be blocked for Apache, all rules will survive reboots, and both web services will be active.
+
