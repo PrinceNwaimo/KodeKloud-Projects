@@ -1,0 +1,117 @@
+he production support team of xFusionCorp Industries is working on developing some bash scripts to automate different day to day tasks. 
+One is to create a bash script for archiving website content files. 
+They have a static website running on App Server 3 in Stratos Datacenter, and they need to create a bash script named ecommerce_archive.sh which should accomplish the following tasks. 
+(Also remember to place the script under the /scripts directory on App Server 3).
+
+a. Create a zip archive named xfusioncorp_ecommerce.zip of /var/www/html/ecommerce directory.
+
+b. Save the archive in the /archives/ directory on the App Server 3. This is a temporary storage, as archives from this location will be cleaned on a weekly basis. 
+Therefore, the archive should also be copied to the Nautilus Storage Server so it can be retrieved later for validation purposes.
+
+c. Copy the created archive to the Nautilus Storage Server (ststor01, user natasha) in the /archives/ location.
+
+d. Please make sure script won't ask for password while copying the archive file: 
+set up passwordless SSH (a key) from the respective server user (for example, tony in case of App Server 1) to the Storage Server. 
+That user must be able to run the script; the check deletes both archives and runs the script once as that user.
+
+e. Do not use sudo inside the script.
+
+Note:
+The zip package must be installed on given App Server before executing the script. This package is essential for creating the zip archive of the website files. 
+Install it manually outside the script. The /scripts and /archives directories already exist. Any path layout inside the zip is fine as long as it contains the website files.
+
+SOLUTION
+To automate the archiving of the e-commerce website, you need to complete several preparatory steps on App Server 3 (stapp03) before writing the script itself. The key requirement is ensuring the script can run non-interactively without sudo.
+
+🔑 Step 1: Prepare the Environment (Pre-requisites)
+These steps must be performed manually on App Server 3 before the script is created or executed.
+
+1. Connect to App Server 3
+Use the credentials for the banner user to SSH into the server.
+
+bash
+ssh banner@stapp03
+# Password: BigGr33n (as per lab environment details)[reference:1]
+2. Install the zip Package
+The zip utility is required to create the archive and must be installed outside the script.
+
+bash
+sudo yum install zip -y
+# or
+sudo dnf install zip -y
+3. Configure Passwordless SSH to the Storage Server
+The script relies on scp to transfer the file to natasha@ststor01. You must set up SSH key-based authentication so the script does not prompt for a password.
+
+Generate an SSH key pair (press Enter to accept the default location and leave the passphrase empty for automation):
+
+bash
+ssh-keygen -t rsa -N "" -f ~/.ssh/id_rsa
+Copy the public key to the storage server (you will be prompted for natasha's password one time only):
+
+bash
+ssh-copy-id natasha@ststor01
+Verify passwordless access (this command should return the hostname without asking for a password):
+
+bash
+ssh natasha@ststor01 "hostname"
+📜 Step 2: Create the Bash Script
+Now create the script file in the /scripts directory on App Server 3. The script itself must not use sudo inside it.
+
+Open the file with an editor:
+
+bash
+vi /scripts/ecommerce_archive.sh
+Paste the following content (this follows the standard pattern for this task):
+
+bash
+#!/bin/bash
+
+# Define variables
+SOURCE_DIR="/var/www/html/ecommerce"
+LOCAL_ARCHIVE_DIR="/archives"
+ARCHIVE_NAME="xfusioncorp_ecommerce.zip"
+REMOTE_USER="natasha"
+REMOTE_HOST="ststor01"
+REMOTE_ARCHIVE_DIR="/archives"
+
+# 1. Create the zip archive locally in /archives/
+zip -r "${LOCAL_ARCHIVE_DIR}/${ARCHIVE_NAME}" "${SOURCE_DIR}"
+
+# 2. Copy the archive to the Storage Server using passwordless SCP
+scp "${LOCAL_ARCHIVE_DIR}/${ARCHIVE_NAME}" "${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_ARCHIVE_DIR}/"
+
+# Optional: Confirm transfer
+echo "Archive ${ARCHIVE_NAME} copied to ${REMOTE_HOST}:${REMOTE_ARCHIVE_DIR}"
+Save and exit the editor.
+
+⚙️ Step 3: Make the Script Executable
+Ensure the user who will run the script (e.g., banner) has execute permissions.
+
+bash
+sudo chmod +x /scripts/ecommerce_archive.sh
+(Optionally, you can ensure ownership is correct if needed, though sudo is not required inside the script itself, it is fine to use it for one-time permission setup.)
+
+🚀 Step 4: Run and Verify
+Execute the script as your user:
+
+bash
+/scripts/ecommerce_archive.sh
+Expected Result:
+
+A file named xfusioncorp_ecommerce.zip will be created in /archives/ on App Server 3.
+
+The same file will be copied to /archives/ on ststor01, accessible under the natasha user.
+
+The script will complete without prompting for a password (thanks to the SSH key setup).
+
+Verification on Storage Server:
+You can confirm the file exists on the storage server by running:
+
+bash
+ssh natasha@ststor01 "ls -l /archives/xfusioncorp_ecommerce.zip"
+💡 Key Notes
+No sudo in script: The script uses only zip and scp, which do not require elevated privileges when writing to /archives/ (assuming the user has write access to that directory, which is standard in these lab environments).
+
+Passwordless SSH: This is the critical enabler for automation. Without the ssh-copy-id step, the scp command would hang waiting for a password when run non-interactively.
+
+Path Independence: The zip -r command will include the full directory structure (var/www/html/...) inside the archive by default. This is acceptable as the requirement only states the archive must contain the website files.
