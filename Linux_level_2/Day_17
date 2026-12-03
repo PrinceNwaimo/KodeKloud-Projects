@@ -1,0 +1,686 @@
+xFusionCorp Industries has an application running on Nautlitus infrastructure in Stratos Datacenter. 
+The monitoring tool recognised that there is an issue with the haproxy service on the LBR server. That needs to fixed to make the application work properly.
+
+Troubleshoot and fix the issue, and make sure haproxy service is running on the Nautilus LBR server. 
+Once fixed, make sure you are able to access the website by running the command curl http://stlb01:80/ in the terminal.
+
+SOLUTION
+Troubleshoot & fix HAProxy on stlb01
+The goal: HAProxy on stlb01 must be running and serving on port 80, forwarding to the three app servers (stapp01, stapp02, stapp03) where Apache listens on 5002. Verification is curl http://stlb01:80/.
+
+Work through the checks below in order — the first one that fails is your root cause.
+
+1. Is the service even running?
+bash
+sudo systemctl status haproxy --no-pager
+active (running) → skip to step 4 (service up, but config/backend may still be wrong).
+
+failed / inactive (dead) → it crashed. Go to step 2.
+
+2. Read the crash reason
+bash
+sudo journalctl -u haproxy -n 100 --no-pager -l
+Look for [ALERT] lines. Typical causes:
+
+cannot bind socket (Address already in use) → port 80 taken (e.g. by httpd/nginx/ttyd).
+
+config : parsing ... : ... → syntax error in the config.
+
+unable to create stats socket → /var/lib/haproxy missing or mis-owned.
+
+3. Validate the config
+bash
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+Configuration file is valid → good. Anything else → the parser line number points at the bad directive; fix it.
+
+4. Is HAProxy actually listening on port 80?
+bash
+sudo ss -tlnp | grep ':80'
+This is the most common failure in this lab. You should see:
+
+text
+LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("haproxy",...))
+If instead you see nothing on :80, or HAProxy bound to :5000 (or another port), open the config and check the frontend:
+
+bash
+sudo grep -n "bind\|frontend\|backend\|server" /etc/haproxy/haproxy.cfg
+The frontend must have:
+
+cfg
+bind *:80
+If it says bind *:5000 (the stock default), change it to *:80. Also ensure the default_backend (or use_backend for /) points at a backend that contains the app servers.
+
+If something else owns :80 (e.g. httpd on stlb01 itself), stop/disable it:
+
+bash
+sudo systemctl stop httpd nginx 2>/dev/null
+sudo systemctl disable httpd nginx 2>/dev/null
+sudo systemctl restart haproxy
+5. Are the app servers actually reachable on 5002 from stlb01?
+HAProxy will serve on 80 but return 503 Service Unavailable if the backend is DOWN. Test directly:
+
+bash
+getent hosts stapp01 stapp02 stapp03
+curl -v --max-time 5 http://stapp01:5002
+curl -v --max-time 5 http://stapp02:5002
+curl -v --max-time 5 http://stapp03:5002
+HTML returned → good, backend config is fine.
+
+Connection refused → Apache on that app server isn't listening on 5002 from a non-local address. SSH in and fix:
+
+bash
+ssh stapp01
+sudo systemctl status httpd --no-pager
+sudo ss -tlnp | grep 5002
+sudo grep -n "^Listen" /etc/httpd/conf/httpd.conf
+If it shows Listen 127.0.0.1:5002, change it to Listen 5002 (or 0.0.0.0:5002), then sudo systemctl restart httpd. A 127.0.0.1-only listener always gives HAProxy "Connection refused".
+
+6. Confirm the backend section is correct
+In /etc/haproxy/haproxy.cfg, the backend referenced by the frontend must list the app servers on port 5002:
+
+cfg
+backend app
+    balance     roundrobin
+    server  app1 stapp01:5002 check
+    server  app2 stapp02:5002 check
+    server  app3 stapp03:5002 check
+Do not use 127.0.0.1 in the server lines — that would loop traffic back to the LBR itself (this is exactly what causes the static/static DOWN warning you may see; the stock backend static points at 127.0.0.1:4331 and can be ignored since / goes to the app backend).
+
+7. Apply and verify end-to-end
+bash
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+sudo systemctl restart haproxy
+sudo systemctl enable haproxy
+sudo journalctl -u haproxy -n 30 --no-pager -l
+sudo ss -tlnp | grep ':80'
+curl http://stlb01:80/
+Success criteria:
+
+systemctl status haproxy → active (running)
+
+ss -tlnp | grep ':80' → haproxy listening on 0.0.0.0:80
+
+curl http://stlb01:80/ → returns the website HTML (run it a few times; roundrobin rotates across stapp01/stapp02/stapp03)
+
+No backend '...' has no server available! in the journal
+
+📌 Quick reference — symptom → fix
+Symptom	Root cause	Fix
+connection refused on curl http://stlb01:80/	HAProxy bound to 5000 (or not running)	Change bind *:5000 → bind *:80; restart
+503 Service Unavailable	Backend servers all DOWN	Fix Apache Listen 5002 on app servers; use stapp01:5002 in config
+Service failed	Config parse error or port 80 in use	haproxy -c; stop the other service on :80
+static/static DOWN warnings	Stock backend static → 127.0.0.1:4331	Harmless if / routes to backend app; otherwise repoint or remove
+pidfile already specified ALERT	pidfile in config + systemd -p	Harmless — "Continuing"
+The single most likely fix in this lab (and the one you hit previously) is bind *:5000 → bind *:80 in the frontend, combined with keeping server appN stappNN:5002 check in the backend. Once ss shows HAProxy on 0.0.0.0:80 and curl http://stlb01:80/ returns HTML, the task is complete.
+
+Root cause confirmed — the config file is corrupted, so the service fails its pre-start check
+Your log is crystal clear. The systemd unit runs a config check before starting:
+
+text
+ExecStart: /usr/sbin/haproxy -f /etc/haproxy/haproxy.cfg -c -q
+That check failed (status=1/FAILURE), so the service never even tries to start. And haproxy -c when run manually shows exactly why:
+
+text
+[ALERT] config : parsing [/etc/haproxy/haproxy.cfg:39] : please use the 'bind' keyword for listening addresses.
+[ALERT] config : parsing [/etc/haproxy/haproxy.cfg:40] : 'listen' or 'defaults' expected.
+...
+[ALERT] config : parsing [/etc/haproxy/haproxy.cfg:60]: Missing LF on last line, file might have been truncated at position 36.
+Translation:
+
+Line 39 has a listening address (e.g. *:80) written without the bind keyword. That's the original error; lines 40–44 are just collateral damage (they became "orphaned" once line 39 broke the parser).
+
+Line 60 — the file ends without a trailing newline and appears truncated (only 36 bytes on that line). A truncated config is the giveaway that an edit went wrong.
+
+So there are two problems to fix, plus the drop-in override to check.
+
+Step 1 — Look at the broken file and the drop-in
+bash
+sudo cat -n /etc/haproxy/haproxy.cfg
+sudo cat /etc/systemd/system/haproxy.service.d/override.conf
+The override.conf matters because it may change ExecStart. If it still points the check at /etc/haproxy/haproxy.cfg, fine — but if it adds -f /etc/haproxy/conf.d or changes the path, you need to keep that in mind. Don't delete it; just read it.
+
+Step 2 — Replace the config with a clean, valid one
+The safest fix is to rewrite the whole file (the current one is truncated and has a bad bind line). Open it with sudo and replace all contents with:
+
+cfg
+global
+    log /dev/log local0
+    log /dev/log local1 notice
+    chroot /var/lib/haproxy
+    stats socket /var/lib/haproxy/stats
+    stats timeout 30s
+    user haproxy
+    group haproxy
+    daemon
+
+defaults
+    mode http
+    log global
+    option httplog
+    option dontlognull
+    timeout connect 5000ms
+    timeout client 50000ms
+    timeout server 50000ms
+
+frontend http_front
+    bind *:80
+    default_backend app
+
+backend app
+    balance     roundrobin
+    server  app1 stapp01:5002 check
+    server  app2 stapp02:5002 check
+    server  app3 stapp03:5002 check
+Key points vs. what was there:
+
+bind *:80 on its own line — this is what was missing at line 39.
+
+stats socket /var/lib/haproxy/stats kept (task requires it).
+
+No pidfile line (avoids the duplicate-pidfile ALERT).
+
+No stock backend static → no more static/static DOWN noise.
+
+Ends with a newline — fixes the "Missing LF on last line" error. In vi, saving with :wq adds it; in nano, Ctrl+O → Enter → Ctrl+X adds it.
+
+Edit with elevated privileges:
+
+bash
+sudo vi /etc/haproxy/haproxy.cfg
+(or sudo nano /etc/haproxy/haproxy.cfg)
+
+Step 3 — Validate
+bash
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+You want:
+
+text
+Configuration file is valid
+No [ALERT] lines. If you still get "Missing LF on last line", your editor didn't add a trailing newline — open the file, put the cursor at the end, press Enter once, and save again.
+
+Step 4 — Start and verify
+bash
+sudo systemctl daemon-reload          # in case override.conf was edited
+sudo systemctl start haproxy
+sudo systemctl enable haproxy
+sudo systemctl status haproxy --no-pager
+sudo ss -tlnp | grep ':80'
+curl http://stlb01:80/
+Success criteria:
+
+Active: active (running) — no more start-pre failure.
+
+ss shows haproxy listening on 0.0.0.0:80.
+
+curl http://stlb01:80/ returns the website HTML.
+
+Step 5 — If backend returns 503 (not 200)
+The config now routes / to backend app → stapp01/02/03:5002. If you get 503 Service Unavailable, the app servers aren't answering on 5002 from stlb01. Test directly:
+
+bash
+curl -v --max-time 5 http://stapp01:5002
+curl -v --max-time 5 http://stapp02:5002
+curl -v --max-time 5 http://stapp03:5002
+"Connection refused" means Apache on that app server is listening only on 127.0.0.1:5002. SSH in and fix:
+
+bash
+ssh stapp01
+sudo grep -n "^Listen" /etc/httpd/conf/httpd.conf     # change 127.0.0.1:5002 → 5002
+sudo systemctl restart httpd
+📌 Why this happened (so you can recognise it)
+Log line	Meaning
+start-pre ... Executing: /usr/sbin/haproxy -f ... -c -q then status=1/FAILURE	The config check failed, so the service never started.
+parsing [...:39] : please use the 'bind' keyword	Line 39 had *:80 or :80 without bind.
+parsing [...:40..44] : 'listen' or 'defaults' expected	Orphaned lines after the bad bind — the parser lost its section.
+Missing LF on last line ... truncated at position 36	File has no trailing newline and was cut short — likely a bad paste/save.
+Change dead -> failed … Service will not restart (restart setting)	Unit has no auto-restart, so it stays failed until you fix and start it.
+The single edit that makes systemctl start haproxy succeed is: make haproxy -c print Configuration file is valid. Once that passes, systemctl start will launch and curl http://stlb01:80/ will return the site.
+
+Two bugs in the config — both are causing the parser errors
+Your current /etc/haproxy/haproxy.cfg has:
+
+Bug 1 — Line 39: missing bind keyword
+
+cfg
+frontend  main *:80
+This is exactly what the error please use the 'bind' keyword for listening addresses refers to. It must be split into two lines:
+
+cfg
+frontend main
+    bind *:80
+Bug 2 — Line 56: backend app is commented out
+
+cfg
+#backend app
+    balance     roundrobin
+    server  app1 stapp01:8086 check
+    server  app2 stapp02:8086 check
+    server  app3 stapp03:8086 check[loki@stlb01 ~]$ ...
+Because #backend app is commented, the next four lines (balance, three server lines) are orphaned — that's the 'listen' or 'defaults' expected error on lines 40–44 of the previous check. And the server lines point at port 8086, not 5002 — even if HAProxy started, it would fail to reach the app servers.
+
+Bug 3 — No trailing newline
+server app3 stapp03:8086 check[loki@stlb01 ~]$ — the prompt is glued onto line 60. This is the Missing LF on last line error.
+
+✅ Fix: rewrite the config
+Open it with sudo (the earlier "Permission denied" you saw means you tried without sudo):
+
+bash
+sudo vi /etc/haproxy/haproxy.cfg
+Replace the entire file with this. It keeps the required stats socket /var/lib/haproxy/stats, removes the truncation, fixes the bind, uncomments backend app, and uses port 5002:
+
+cfg
+global
+    log         127.0.0.1 local2
+
+    chroot      /var/lib/haproxy
+    pidfile     /var/run/haproxy.pid
+    maxconn     4000
+    user        haproxy
+    group       haproxy
+    daemon
+
+    # turn on stats unix socket
+    stats socket /var/lib/haproxy/stats
+
+#---------------------------------------------------------------------
+# common defaults that all the 'listen' and 'backend' sections will
+# use if not designated in their block
+#---------------------------------------------------------------------
+defaults
+    mode                    http
+    log                     global
+    option                  httplog
+    option                  dontlognull
+    option http-server-close
+    option forwardfor       except 127.0.0.0/8
+    option                  redispatch
+    retries                 3
+    timeout http-request    10s
+    timeout queue           1m
+    timeout connect         10s
+    timeout client          1m
+    timeout server          1m
+    timeout http-keep-alive 10s
+    timeout check           10s
+    maxconn                 3000
+
+#---------------------------------------------------------------------
+# main frontend which proxys to the backends
+#---------------------------------------------------------------------
+frontend main
+    bind *:80
+    acl url_static       path_beg       -i /static /images /javascript /stylesheets
+    acl url_static       path_end       -i .jpg .gif .png .css .js
+
+    use_backend static          if url_static
+    default_backend             app
+
+#---------------------------------------------------------------------
+# static backend for serving up images, stylesheets and such
+#---------------------------------------------------------------------
+backend static
+    balance     roundrobin
+    server      static 127.0.0.1:4331 check
+
+#---------------------------------------------------------------------
+# round robin balancing between the various backends
+#---------------------------------------------------------------------
+backend app
+    balance     roundrobin
+    server  app1 stapp01:5002 check
+    server  app2 stapp02:5002 check
+    server  app3 stapp03:5002 check
+Important: make sure the file ends with a newline after the last check. In vi, saving with :wq adds it. In nano, press Enter once at the very end before saving (Ctrl+O → Enter → Ctrl+X).
+
+🔁 Apply and verify
+bash
+# 1. Validate — must print "Configuration file is valid" with no ALERT lines
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+
+# 2. Start
+sudo systemctl daemon-reload
+sudo systemctl start haproxy
+sudo systemctl enable haproxy
+
+# 3. Confirm it's up and listening on 80
+sudo systemctl status haproxy --no-pager
+sudo ss -tlnp | grep ':80'
+
+# 4. End-to-end
+curl http://stlb01:80/
+You want:
+
+Active: active (running) — no more start-pre failure
+
+ss shows haproxy on 0.0.0.0:80
+
+curl http://stlb01:80/ returns the website HTML
+
+📌 Note on the override.conf
+Your drop-in is fine and does not need changing:
+
+ini
+ExecStartPre=/usr/sbin/haproxy -f /etc/haproxy/haproxy.cfg -c -q
+ExecStart=/usr/sbin/haproxy -Ws -f /etc/haproxy/haproxy.cfg -p /run/haproxy.pid -S /run/haproxy-master.sock
+That ExecStartPre is the config check that was failing — once the config is valid, it passes and the service starts. Because ExecStart passes -p /run/haproxy.pid and your config also has pidfile /var/run/haproxy.pid, you'll still see one harmless line in the journal:
+
+text
+[ALERT] config : parsing [...:5] : 'pidfile' already specified. Continuing.
+It says "Continuing." — it does not stop the service. If you want it gone, delete line 5 (pidfile /var/run/haproxy.pid) from haproxy.cfg; otherwise ignore it.
+
+🧠 What was wrong, in one table
+Line	Current	Problem	Fix
+39	frontend main *:80	Missing bind keyword	Two lines: frontend main + bind *:80
+56	#backend app	Commented out → lines 57–60 orphaned	Remove the #
+58–60	stappNN:8086	Wrong port (Apache listens on 5002)	Change to :5002
+60	No newline at EOF	"Missing LF on last line … truncated"	Add trailing newline
+12	stats socket /var/lib/haproxy/stats	Required — keep it	✅ keep
+Once sudo haproxy -c -f /etc/haproxy/haproxy.cfg prints Configuration file is valid with no [ALERT], systemctl start haproxy will succeed and curl http://stlb01:80/ will return the site.
+
+Good news / bad news
+HAProxy is now listening on port 80 — that bug is fixed. The 503 Service Unavailable / "No server is available to handle this request" means every server in backend app is marked DOWN. HAProxy is up, but it can't reach stapp01/02/03 on port 5002.
+
+This is a backend connectivity problem now, not a config-parsing problem.
+
+Step 1 — Confirm the backend is actually down (and why)
+bash
+sudo journalctl -u haproxy -n 30 --no-pager -l | grep -i "down\|refused\|timeout\|no server"
+You'll see something like:
+
+text
+Server app/app1 is DOWN, reason: Layer4 connection problem, info: "Connection refused"
+Server app/app2 is DOWN, ...
+backend 'app' has no server available!
+The info: field tells you the cause: Connection refused = nothing listening on that IP:port; timeout = network/firewall; no route = wrong IP.
+
+Step 2 — Test each app server directly from stlb01
+bash
+getent hosts stapp01 stapp02 stapp03
+
+curl -v --max-time 5 http://stapp01:5002
+curl -v --max-time 5 http://stapp02:5002
+curl -v --max-time 5 http://stapp03:5002
+Interpretation:
+
+Result	Meaning	Fix location
+HTML returned	App server is fine — HAProxy health check should pass	Re-check the server lines in haproxy.cfg (typo? wrong port?)
+Connection refused	Apache isn't listening on 5002 (or only on 127.0.0.1:5002)	Fix on the app server (Step 3)
+Timeout	Firewall / wrong IP	Fix IP or firewall
+Could not resolve host	DNS/hostname issue	Use the IPs from getent directly in the config
+Step 3 — SSH into an app server and check Apache
+The most common cause in this lab: Apache is listening on a different port than 5002, or is down.
+
+bash
+ssh stapp01
+sudo systemctl status httpd --no-pager
+sudo ss -tlnp | grep -E 'httpd|:5002|:8086|:80'
+sudo grep -n "^Listen" /etc/httpd/conf/httpd.conf
+sudo grep -n "^Listen" /etc/httpd/conf.d/*.conf 2>/dev/null
+Three possible findings:
+
+A. Apache is down
+
+bash
+sudo systemctl start httpd
+sudo systemctl enable httpd
+Then re-test curl http://stapp01:5002 from stlb01.
+
+B. Apache is on a different port (e.g. 8086 or 80)
+The task says "apache is running on port 5002 on all app servers" — so the correct fix is to make Apache listen on 5002, not to change HAProxy. Edit the Listen directive:
+
+bash
+sudo vi /etc/httpd/conf/httpd.conf
+# change:  Listen 80   (or Listen 8086)
+# to:      Listen 5002
+sudo systemctl restart httpd
+sudo ss -tlnp | grep 5002
+(If your lab's Apache is genuinely configured on another port and you're told not to change it, then update HAProxy's server lines to match — but the task explicitly states 5002, so fix Apache.)
+
+C. Apache is listening on 127.0.0.1:5002 only
+ss would show 127.0.0.1:5002 instead of 0.0.0.0:5002 or *:5002. HAProxy from another host then gets Connection refused. Change the Listen line to:
+
+cfg
+Listen 5002
+(not Listen 127.0.0.1:5002), then sudo systemctl restart httpd.
+
+Repeat on stapp02 and stapp03 — all three must be listening on 0.0.0.0:5002 (or *:5002).
+
+Step 4 — If hostnames don't resolve, use the IPs directly
+Check:
+
+bash
+getent hosts stapp01 stapp02 stapp03
+If that returns nothing (or stale IPs), put the current IPs into the server lines instead of hostnames:
+
+cfg
+backend app
+    balance     roundrobin
+    server  app1 10.244.13.7:5002 check
+    server  app2 10.244.195.240:5002 check
+    server  app3 10.244.13.4:5002 check
+(substitute the IPs getent prints now — pod IPs can change between sessions).
+
+Step 5 — Restart HAProxy and verify
+bash
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+sudo systemctl restart haproxy
+sleep 3
+sudo journalctl -u haproxy -n 20 --no-pager -l | grep -i "down\|up\|available"
+sudo ss -tlnp | grep ':80'
+curl http://stlb01:80/
+Success looks like:
+
+No is DOWN / no server available lines in the journal (or you see Server app/appN is UP).
+
+curl http://stlb01:80/ returns the website HTML, not 503.
+
+📌 Quick diagnosis checklist
+Run these in order and the first failure is your root cause:
+
+bash
+# 1. Is HAProxy listening?  (you already confirmed YES)
+sudo ss -tlnp | grep ':80'
+
+# 2. Can stlb01 reach each app server on 5002?
+curl -v --max-time 5 http://stapp01:5002
+curl -v --max-time 5 http://stapp02:5002
+curl -v --max-time 5 http://stapp03:5002
+
+# 3. What does HAProxy think?
+sudo journalctl -u haproxy -n 30 --no-pager -l | grep -iE "down|refused|timeout|available"
+
+# 4. On each app server: what is Apache listening on?
+ssh stapp01 'sudo ss -tlnp | grep -E "httpd|5002"; sudo grep -n "^Listen" /etc/httpd/conf/httpd.conf'
+ssh stapp02 'sudo ss -tlnp | grep -E "httpd|5002"; sudo grep -n "^Listen" /etc/httpd/conf/httpd.conf'
+ssh stapp03 'sudo ss -tlnp | grep -E "httpd|5002"; sudo grep -n "^Listen" /etc/httpd/conf/httpd.conf'
+The 503 will disappear as soon as curl http://stapp01:5002 (etc.) returns HTML from stlb01 — that proves HAProxy's health checks can pass, and it will start routing traffic.
+
+Confirmed: all three app servers refuse connections on port 5002
+Every backend shows info: "Connection refused" — that is a TCP RST from the app server, which means the IP is reachable but nothing is listening on port 5002 there. HAProxy is healthy; the problem is on the app servers.
+
+Now pinpoint whether it's the port, the service, or the IPs.
+
+Step 1 — Test each app server directly from stlb01
+bash
+getent hosts stapp01 stapp02 stapp03
+curl -v --max-time 5 http://stapp01:5002
+curl -v --max-time 5 http://stapp02:5002
+curl -v --max-time 5 http://stapp03:5002
+Connection refused → confirmed: Apache isn't on 5002 (or isn't listening on a non-loopback address). Go to Step 2.
+
+Could not resolve host → DNS/hostname issue — use the IPs from getent in the config instead. Go to Step 3.
+
+Timeout → network/firewall — less likely in this lab. Go to Step 3.
+
+Step 2 — SSH into each app server and check where Apache is listening
+bash
+ssh stapp01
+sudo systemctl status httpd --no-pager
+sudo ss -tlnp | grep -E 'httpd|:5002|:8086|:80'
+sudo grep -rn "^Listen" /etc/httpd/conf/httpd.conf /etc/httpd/conf.d/*.conf 2>/dev/null
+exit
+Repeat for stapp02 and stapp03. Three likely outcomes:
+
+A. Apache is stopped
+
+bash
+sudo systemctl start httpd
+sudo systemctl enable httpd
+B. Apache is listening on a different port (e.g. 80, 8086)
+The task explicitly says "apache is running on port 5002 on all app servers" — so fix Apache, not HAProxy:
+
+bash
+sudo vi /etc/httpd/conf/httpd.conf
+# find:    Listen 80        (or Listen 8086)
+# change:  Listen 5002
+sudo systemctl restart httpd
+sudo ss -tlnp | grep 5002
+C. Apache listens only on 127.0.0.1:5002
+ss would show 127.0.0.1:5002 instead of 0.0.0.0:5002 / *:5002. HAProxy from another host then gets Connection refused. Change the Listen line to:
+
+cfg
+Listen 5002
+(no IP prefix), then sudo systemctl restart httpd.
+
+Repeat on all three app servers — every one must show 0.0.0.0:5002 (or *:5002) in ss.
+
+Step 3 — If hostnames don't resolve on stlb01, use raw IPs
+If getent hosts stapp01 returned nothing, replace the server lines in /etc/haproxy/haproxy.cfg with the current IPs:
+
+bash
+getent hosts stapp01 stapp02 stapp03
+Then edit (with sudo):
+
+cfg
+backend app
+    balance     roundrobin
+    server  app1 10.244.13.7:5002 check
+    server  app2 10.244.195.240:5002 check
+    server  app3 10.244.13.4:5002 check
+Use exactly the IPs getent prints now — pod IPs change between sessions. (Note: stlb01 may have an /etc/hosts entry for the stapp names; getent shows what HAProxy will actually resolve.)
+
+Step 4 — Restart HAProxy after the app servers are fixed
+Once curl http://stapp01:5002 (and 02, 03) returns HTML from stlb01, HAProxy's health check will pass on its next interval. To pick it up immediately:
+
+bash
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+sudo systemctl restart haproxy
+sleep 3
+sudo journalctl -u haproxy -n 20 --no-pager -l | grep -iE "down|up|available"
+curl http://stlb01:80/
+You should now see Server app/app1 is UP (or no DOWN lines) and curl http://stlb01:80/ returning the website HTML instead of 503.
+
+📌 Why the static/static DOWN warning is a red herring
+You also see Server static/static is DOWN — that's the stock backend static pointing at 127.0.0.1:4331, which nothing runs on. It's only used for paths matching /static, .jpg, .css, etc., not for /. So it does not affect curl http://stlb01:80/. You can ignore it (or delete the backend static block and the two acl/use_backend lines if the log noise bothers you). The real blocker is backend 'app' has no server available!.
+
+📌 Bottom line
+HAProxy on stlb01 is correctly listening on :80 — that part is done.
+
+The 503 is caused by Apache on stapp01/02/03 not accepting connections on 5002.
+
+Fix Apache on each app server (Listen 5002, not 127.0.0.1:5002, and systemctl start httpd), confirm with curl http://stappNN:5002 from stlb01, then restart HAProxy.
+
+curl http://stlb01:80/ will return the site once the app backends are UP.
+
+The diagnostic that decides everything is this pair of commands from stlb01:
+
+bash
+curl -v --max-time 5 http://stapp01:5002
+ssh stapp01 'sudo ss -tlnp | grep 5002; sudo grep -n "^Listen" /etc/httpd/conf/httpd.conf'
+If curl still says Connection refused while ss inside the app server shows nothing on 5002 (or only 127.0.0.1:5002), that's your root cause — fix the Listen directive and restart httpd.
+
+The task: Apache is running on port 8080 on stapp01, but should be on 5002. Need to change Listen 8080 → Listen 5002 and restart httpd. Also check stapp02 and stapp03.
+
+Also note the task statement said "apache is running on port 5002 on all app servers" — so we fix Apache to 5002.
+
+Found the root cause — Apache is listening on 8080, not 5002
+On stapp01:
+
+httpd is running fine (active (running))
+
+But ss shows it listening on *:8080, not 5002
+
+And the config confirms: /etc/httpd/conf/httpd.conf:47: Listen 8080
+
+That's exactly why HAProxy gets Connection refused — it's connecting to port 5002, where nothing is listening. The task states Apache must be on 5002 on all app servers, so fix Apache (not HAProxy).
+
+You'll need to repeat this on stapp01, stapp02, and stapp03 — all three are almost certainly on 8080 too.
+
+Step 1 — Change the Listen directive on stapp01
+You're already SSH'd in as tony on stapp01:
+
+bash
+sudo vi /etc/httpd/conf/httpd.conf
+Go to line 47 and change:
+
+cfg
+Listen 8080
+to:
+
+cfg
+Listen 5002
+Save and exit (:wq). If you prefer a one-liner with sed:
+
+bash
+sudo sed -i 's/^Listen 8080$/Listen 5002/' /etc/httpd/conf/httpd.conf
+sudo grep -n "^Listen" /etc/httpd/conf/httpd.conf
+Step 2 — Restart Apache and verify the port
+bash
+sudo systemctl restart httpd
+sudo systemctl status httpd --no-pager
+sudo ss -tlnp | grep 5002
+You want to see:
+
+text
+LISTEN 0 511 *:5002 *:* users:(("httpd",...))
+Note: *:5002 (or 0.0.0.0:5002) — not 127.0.0.1:5002. The wildcard binding is what lets HAProxy reach it from stlb01. Since the original was Listen 8080 (no IP), your Listen 5002 will also bind wildcard — good.
+
+Step 3 — Repeat on stapp02 and stapp03
+From stlb01 (or from within each server):
+
+bash
+ssh stapp02
+sudo sed -i 's/^Listen 8080$/Listen 5002/' /etc/httpd/conf/httpd.conf
+sudo grep -n "^Listen" /etc/httpd/conf/httpd.conf
+sudo systemctl restart httpd
+sudo ss -tlnp | grep 5002
+exit
+
+ssh stapp03
+sudo sed -i 's/^Listen 8080$/Listen 5002/' /etc/httpd/conf/httpd.conf
+sudo grep -n "^Listen" /etc/httpd/conf/httpd.conf
+sudo systemctl restart httpd
+sudo ss -tlnp | grep 5002
+exit
+(If the sed doesn't change anything on 02/03 because they use a slightly different line, just open the file and check line 47 manually.)
+
+Step 4 — Verify reachability from stlb01 before touching HAProxy
+Back on stlb01:
+
+bash
+curl -v --max-time 5 http://stapp01:5002
+curl -v --max-time 5 http://stapp02:5002
+curl -v --max-time 5 http://stapp03:5002
+All three should now return HTML (HTTP 200). If any still says Connection refused, re-check that server: ss -tlnp | grep 5002 must show *:5002 and systemctl status httpd must be active.
+
+Step 5 — Restart HAProxy and test end-to-end
+bash
+sudo systemctl restart haproxy
+sleep 3
+sudo journalctl -u haproxy -n 20 --no-pager -l | grep -iE "down|up|available"
+curl http://stlb01:80/
+You should now see either Server app/appN is UP lines (or no DOWN lines), and:
+
+text
+curl http://stlb01:80/   →  <html>...website...</html>
+Run it a few times — roundrobin will rotate across stapp01, stapp02, stapp03.
+
+📌 Summary of the full fix chain
+Layer	Problem found	Fix applied
+HAProxy config	frontend main *:80 (missing bind), #backend app commented, servers on 8086, no trailing newline	Rewrote config: bind *:80, uncommented backend app, servers on stappNN:5002, trailing newline
+HAProxy service	ExecStartPre config check failed → service never started	Resolved by valid config; systemctl start haproxy now succeeds
+HAProxy listener	Nothing on :80	Confirmed ss shows haproxy on 0.0.0.0:80
+App servers (httpd)	Apache listening on 8080, but HAProxy targets 5002 → Connection refused on all 3	Change Listen 8080 → Listen 5002 in /etc/httpd/conf/httpd.conf, systemctl restart httpd on stapp01/02/03
+Final verification	503 "No server available"	curl http://stlb01:80/ returns site after app servers listen on 5002
+The static/static DOWN warning in the journal is still harmless (stock backend → 127.0.0.1:4331), and / goes to backend app, so ignore it. Once all three curl http://stappNN:5002 calls from stlb01 return HTML, curl http://stlb01:80/ will return the website instead of 503.
+
