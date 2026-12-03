@@ -1,0 +1,74 @@
+There is a critical issue going on with the Nautilus application in Stratos DC. 
+The production support team identified that the application is unable to connect to the database. 
+After digging into the issue, the team found that mariadb service is down on the database server.
+
+Look into the issue and fix the same.
+
+SOLUTION
+The issue you're facing with the Nautilus application is a classic case of the MariaDB service failing to start on the database server (stdb01.stratos.xfusioncorp.com). The solution involves systematically diagnosing the root cause from the server logs and applying the appropriate fix.
+
+🔍 Step 1: Access the Database Server & Diagnose
+First, you need to connect to the correct server, as the fix must be applied on the database server itself, not the application server.
+
+SSH into the DB server (e.g., ssh peter@stdb01) and switch to the root user.
+
+Check the service status to confirm it's down:
+
+bash
+systemctl status mariadb
+Examine the logs for the specific error. This is the most critical step to understand why it failed:
+
+bash
+journalctl -xeu mariadb.service
+The error messages in the log will point you directly to one of the common causes listed below.
+
+🛠️ Step 2: Identify the Root Cause & Fix
+The log output typically reveals one of these common issues. Match the error you see to the solution below.
+
+Cause 1: Uninitialized Data Directory (Most Likely for This Lab)
+The logs may indicate that the database is not initialized, or that the directory /var/lib/mysql is not empty, preventing automatic setup.
+
+Fix: Manually initialize the MariaDB data directory using the mysql_install_db script.
+
+bash
+mysql_install_db --user=mysql --basedir=/usr --datadir=/var/lib/mysql
+Cause 2: Incorrect Permissions on Data or Runtime Directories
+The service might fail because the mysql user does not have the correct ownership of its critical directories, often showing "Permission denied" errors in the logs.
+
+Fix: Correct the ownership and permissions for the data directory (/var/lib/mysql) and the runtime directory (/var/run/mariadb).
+
+bash
+chown -R mysql:mysql /var/lib/mysql
+chown -R mysql:mysql /var/run/mariadb
+chmod 755 /var/run/mariadb
+(It's also good practice to ensure /var/log/mariadb exists and is owned by mysql if you see related errors.)
+
+Cause 3: Stale Socket or PID Files
+A previous crash might have left behind a stale socket file (mysql.sock) or process ID file (*.pid). The service sees these and assumes an instance is already running or fails to create a new one.
+
+Fix: Remove the stale files and restart.
+
+bash
+rm -f /var/lib/mysql/mysql.sock
+rm -f /var/lib/mysql/*.pid
+After removal, ensure the permissions are correct (as in Cause 2) before starting the service.
+
+✅ Step 3: Restart and Verify
+After applying the relevant fix from above, start the service and confirm it is active.
+
+Start the MariaDB service:
+
+bash
+systemctl start mariadb
+Enable it to start on boot so the issue doesn't recur after a reboot:
+
+bash
+systemctl enable mariadb
+Verify the service is running (the status should show "active (running)"):
+
+bash
+systemctl status mariadb
+Once the service is confirmed to be running, the Nautilus application should be able to reconnect to the database successfully.
+
+If the service still fails to start, please share the specific error messages from the journalctl -xeu mariadb.service command, and I can help you dig deeper.
+
