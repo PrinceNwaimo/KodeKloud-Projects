@@ -1,0 +1,561 @@
+There is a static website running in Stratos Datacenter. They have already configured the app servers and code is already deployed there. 
+To make it work properly, they need to configure LBR server. There are number of options for that, but team has decided to go with HAproxy. 
+FYI, apache is running on port 5002 on all app servers. Complete this task as per below details.
+
+a. Install and configure HAproxy on LBR server using yum only and make sure all app servers are added to HAproxy load balancer. HAproxy must serve on default http port (Note: Please do not remove stats socket /var/lib/haproxy/stats entry from haproxy default config.).
+
+b. Once done, you can access the website using curl http://localhost:80 on the LBR server.
+
+SOLUTION
+To configure the LBR (Load Balancer) server with HAProxy for your static website, follow the steps below. The goal is to install HAProxy using yum, set it to listen on the default HTTP port (80), forward traffic to all app servers running Apache on port 5002, and ensure the required stats socket remains in the configuration.
+
+1. Install HAProxy using yum
+HAProxy is available in the default repositories of CentOS/RHEL systems. Use the following command to install it:
+
+bash
+sudo yum install -y haproxy
+
+2. Edit the HAProxy configuration file
+The main configuration file is /etc/haproxy/haproxy.cfg. Open it with a text editor (e.g., vi or nano) and modify the settings as described below.
+
+Important: Do not remove the line stats socket /var/lib/haproxy/stats from the global section. This line is required as per your instructions. It typically appears as:
+
+cfg
+global
+    ...
+    stats socket /var/lib/haproxy/stats
+    ...
+
+Below is a sample configuration that meets your requirements. Replace <APP_SERVER_IP> with the actual IP addresses of your app servers (e.g., 192.168.1.10, 192.168.1.11, etc.).
+
+cfg
+global
+    log /dev/log local0
+    log /dev/log local1 notice
+    chroot /var/lib/haproxy
+    stats socket /var/lib/haproxy/stats   # <-- KEEP THIS LINE
+    stats timeout 30s
+    user haproxy
+    group haproxy
+    daemon
+
+defaults
+    mode http
+    log global
+    option httplog
+    option dontlognull
+    timeout connect 5000ms
+    timeout client 50000ms
+    timeout server 50000ms
+
+frontend http_front
+    bind *:80                     # Serve on default HTTP port 80
+    default_backend app_servers
+
+backend app_servers
+    balance roundrobin            # Load‑balancing algorithm (optional)
+    server app1 <APP_SERVER_IP_1>:5002 check
+    server app2 <APP_SERVER_IP_2>:5002 check
+    server app3 <APP_SERVER_IP_3>:5002 check
+    # Add more servers as needed
+Explanation of key directives:
+
+bind *:80 – Listens on all IP addresses on port 80 (default HTTP port).
+
+default_backend app_servers – Sends traffic to the backend pool defined below.
+
+server … :5002 – Each app server is defined with its IP and the port 5002 where Apache is running.
+
+check – Enables health checks for each server.
+
+3. (Optional) Configure the firewall
+If the firewall is active, allow HTTP traffic on port 80:
+
+bash
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --reload
+
+4. Validate the configuration and start HAProxy
+Before starting the service, test the configuration syntax:
+
+bash
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+No output indicates a valid configuration. Then start and enable HAProxy:
+
+bash
+sudo systemctl start haproxy
+sudo systemctl enable haproxy
+
+5. Verify the load balancer
+From the LBR server itself, run:
+
+bash
+curl http://localhost
+You should receive the content served by one of the app servers. If the app servers are correctly serving the static site on port 5002, the request will be forwarded and the page will be displayed.
+
+Summary
+Installed HAProxy using yum.
+
+Configured HAProxy to listen on port 80 and forward requests to the app servers on port 5002.
+
+Preserved the required stats socket /var/lib/haproxy/stats line.
+
+Started and enabled the service, and verified it works with curl http://localhost.
+
+Your LBR server is now acting as a load balancer for the static website, distributing traffic across the app servers.
+
+The configuration you've shown with 127.0.0.1 is a common point of confusion—that would point HAProxy back to the load balancer itself, not the app servers. You need the actual IP addresses (or resolvable hostnames) of the three app servers (stapp01, stapp02, stapp03).
+
+⚠️ Important Note on KodeKloud's Stratos Environment
+KodeKloud has updated how servers are deployed. IP addresses are no longer guaranteed to be static and may change between lab sessions. The most reliable method is to use the short hostnames (stapp01, stapp02, stapp03), which the system resolves correctly for you.
+
+🔍 How to Find the Backend Server IPs
+You can use any of the following methods from your LBR server (or the jump host) to discover the current IPs.
+
+Method 1: Use the Short Hostname (Recommended)
+Simply use the hostname in your HAProxy configuration. HAProxy will resolve it at startup and on health checks. You can verify the resolution using getent or ping.
+
+bash
+getent hosts stapp01
+getent hosts stapp02
+getent hosts stapp03
+or
+
+bash
+ping -c 1 stapp01
+ping -c 1 stapp02
+ping -c 1 stapp03
+The output will show the current IP address assigned to each server. For example:
+
+text
+172.16.238.10  stapp01
+172.16.238.11  stapp02
+172.16.238.12  stapp03
+Note: These specific IPs are historical examples; your lab may use different ones.
+
+Method 2: Check the KodeKloud UI "Details" Page
+In the KodeKloud Engineer interface, there is a "Details of the users and credentials" tab (usually on the top right panel). This page lists the server names, their associated IP addresses (when static), and SSH credentials.
+
+Method 3: Inspect /etc/hosts or SSH Config
+Some lab environments pre-populate /etc/hosts or SSH config files. You can check:
+
+bash
+cat /etc/hosts | grep stapp
+or
+
+bash
+grep -i stapp ~/.ssh/config
+✅ Corrected HAProxy Backend Configuration
+Replace the 127.0.0.1 entries with either the resolved IPs or the hostnames themselves. Using hostnames is often more resilient if the lab IPs change.
+
+Option A – Using Hostnames (Recommended)
+
+cfg
+backend app
+    balance     roundrobin
+    server  app1 stapp01:5002 check
+    server  app2 stapp02:5002 check
+    server  app3 stapp03:5002 check
+Option B – Using Discovered IPs
+
+cfg
+backend app
+    balance     roundrobin
+    server  app1 172.16.238.10:5002 check
+    server  app2 172.16.238.11:5002 check
+    server  app3 172.16.238.12:5002 check
+After updating the config, validate and restart HAProxy:
+
+bash
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+sudo systemctl restart haproxy
+🧠 Summary
+Do not use 127.0.0.1 in the backend—that loops traffic back to the LBR.
+
+Use getent hosts stapp01 (or ping) from the LBR to see the current IP.
+
+Prefer hostnames (stapp01, etc.) in the config because KodeKloud's IPs can be dynamic.
+
+You can also check the KodeKloud UI "Details" tab for a static list if available.
+
+Once configured correctly, curl http://localhost on the LBR should return the website served by one of the app servers.
+
+Great — those are the correct backend IPs for this lab. Note that they are Kubernetes pod IPs (10.244.x.x with svc.cluster.local domain), which is expected in the newer Stratos/KodeKloud environment. They are valid and reachable from your LBR server (stlb01).
+
+✅ Corrected Backend Configuration
+Two important corrections to your earlier config:
+
+Do not use 127.0.0.1 — that points back to the LBR itself.
+
+All app servers listen on port 5002 (per the task: "apache is running on port 5002 on all app servers"). Your earlier config had 5001, 5002, 5003, 5004 — that was wrong. Also, there are only 3 app servers in this lab (stapp01, stapp02, stapp03), not 4.
+
+Option A — Using the IPs you discovered (works fine):
+
+cfg
+backend app
+    balance     roundrobin
+    server  app1 10.244.13.7:5002 check
+    server  app2 10.244.195.240:5002 check
+    server  app3 10.244.13.4:5002 check
+Option B — Using hostnames (recommended, more resilient if pod IPs change):
+
+cfg
+backend app
+    balance     roundrobin
+    server  app1 stapp01:5002 check
+    server  app2 stapp02:5002 check
+    server  app3 stapp03:5002 check
+Since HAProxy resolves hostnames at startup (and again during health checks), stapp01:5002 will resolve to 10.244.13.7:5002 automatically. If the pod IP changes after a restart, using hostnames gives you a better chance of still working — though note that by default HAProxy only re-resolves on startup, so a full systemctl restart haproxy after any pod restart is the safe bet.
+
+🧩 Full working /etc/haproxy/haproxy.cfg
+Here's the complete file with the required stats socket /var/lib/haproxy/stats line preserved:
+
+cfg
+global
+    log /dev/log local0
+    log /dev/log local1 notice
+    chroot /var/lib/haproxy
+    stats socket /var/lib/haproxy/stats
+    stats timeout 30s
+    user haproxy
+    group haproxy
+    daemon
+
+defaults
+    mode http
+    log global
+    option httplog
+    option dontlognull
+    timeout connect 5000ms
+    timeout client 50000ms
+    timeout server 50000ms
+
+frontend http_front
+    bind *:80
+    default_backend app
+
+backend app
+    balance     roundrobin
+    server  app1 10.244.13.7:5002 check
+    server  app2 10.244.195.240:5002 check
+    server  app3 10.244.13.4:5002 check
+(Swap in stapp01/stapp02/stapp03 instead of IPs if you prefer Option B.)
+
+🔁 Apply and verify
+bash
+# 1. Validate syntax
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+
+# 2. Restart the service
+sudo systemctl restart haproxy
+sudo systemctl enable haproxy
+
+# 3. Confirm it's listening on port 80
+sudo ss -tlnp | grep :80
+
+# 4. Test from the LBR itself
+curl http://localhost
+You should see the static website's HTML returned by one of the three app servers. Run curl a few times — roundrobin will rotate through stapp01, stapp02, and stapp03.
+
+⚠️ A note on those 10.244.x.x IPs
+Because they're pod IPs, they can change if the app pods are rescheduled (e.g., after a lab session reset or node restart). 
+If curl http://localhost suddenly returns a 503 Service Unavailable from HAProxy, that's the usual cause — re-run getent hosts stapp01 stapp02 stapp03 on stlb01, update the IPs in the config, and restart HAProxy. 
+Using the hostnames in the config is the safer long-term choice for that reason.
+That error means you're editing the file as your normal user (loki) without elevated privileges. /etc/haproxy/haproxy.cfg is owned by root, so you need sudo to write to it.
+
+✅ Fix: Edit with sudo
+If using vi / vim:
+
+bash
+sudo vi /etc/haproxy/haproxy.cfg
+If using nano:
+
+bash
+sudo nano /etc/haproxy/haproxy.cfg
+That's it — the editor now opens with root privileges and you can save the file normally (:wq in vim, Ctrl+O → Enter → Ctrl+X in nano).
+
+🔎 What likely happened
+You probably ran something like:
+
+bash
+vi /etc/haproxy/haproxy.cfg
+…made your edits, then tried to save (:wq) and got:
+
+text
+E45: 'readonly' option is set (add ! to override)
+or, in nano:
+
+text
+[ Error writing /etc/haproxy/haproxy.cfg: Permission denied ]
+The file opened fine because it's world-readable, but writing requires root. Opening it with sudo from the start avoids the problem entirely.
+
+🛠 Alternative fixes (if you're already mid-edit)
+If you already have unsaved changes in an editor opened without sudo:
+
+In vim: save with a forced write as root using:
+
+text
+:w !sudo tee %
+(vim will prompt for your password, then you can :q! and reload.)
+
+In nano: you generally have to exit without saving (Ctrl+X → N), then reopen with sudo nano ….
+
+The cleanest approach is always to open the file with sudo from the start.
+
+✔️ After saving, continue as before
+bash
+# Validate syntax
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+
+# Restart
+sudo systemctl restart haproxy
+sudo systemctl enable haproxy
+
+# Test
+curl http://localhost
+If you see the website HTML returned, the config is correct and the LBR is load-balancing across stapp01, stapp02, and stapp03 on port 5002
+The Connection refused means nothing is listening on port 80 — HAProxy either failed to start, exited immediately after starting, or never bound the socket. haproxy -c only validates the syntax of the config; it does not prove the service will actually run and bind successfully. You need to check the runtime state.
+
+1. Check whether HAProxy is actually running
+bash
+sudo systemctl status haproxy --no-pager
+Look for Active: active (running). If it says failed or inactive (dead), the service did not stay up. A common trap: systemctl start can return without error even when the service immediately crashes.
+
+2. Check whether anything is listening on port 80
+bash
+sudo ss -tlnp | grep ':80'
+If nothing is listed → HAProxy never bound the port.
+
+If something else (e.g. httpd, nginx) is listed → port 80 is already taken; HAProxy cannot bind. Stop/disable that service or move it off port 80.
+
+If HAProxy is listed but only on [::]:80 and not 0.0.0.0:80, IPv6-only binding can cause curl localhost to fail if localhost resolves to ::1. Test with curl -4 http://127.0.0.1 and curl -6 http://[::1] to narrow it down.
+
+3. Read the HAProxy logs — this is where the real error appears
+bash
+sudo journalctl -u haproxy -n 50 --no-pager
+or follow live while restarting:
+
+bash
+sudo journalctl -u haproxy -f
+# in another terminal:
+sudo systemctl restart haproxy
+Common messages you may see:
+
+Log message	Meaning
+cannot bind socket (Address already in use)	Another process owns port 80
+cannot bind socket (Permission denied)	SELinux or privilege issue
+unable to create stats socket / Permission denied on /var/lib/haproxy/stats	The stats socket directory is missing or mis-owned
+Starting frontend http_front: cannot bind socket	The bind *:80 line is failing at runtime
+4. Check the stats socket path exists
+Your config keeps stats socket /var/lib/haproxy/stats. If /var/lib/haproxy does not exist or is not writable by the haproxy user, HAProxy can fail to start even though the syntax check passes.
+
+bash
+sudo ls -ld /var/lib/haproxy
+It should exist and typically be owned by haproxy:haproxy. If it is missing:
+
+bash
+sudo mkdir -p /var/lib/haproxy
+sudo chown haproxy:haproxy /var/lib/haproxy
+sudo systemctl restart haproxy
+5. Check for SELinux denials
+On CentOS/RHEL, SELinux can block HAProxy from binding or from connecting to backends. Check recent denials:
+
+bash
+sudo ausearch -m avc -ts recent
+If you see haproxy denials related to name_bind, you can allow HAProxy to bind any port:
+
+bash
+sudo setsebool -P haproxy_connect_any on
+Then restart HAProxy. (Port 80 is a standard HTTP port, so SELinux is less likely to be the culprit here than in non-standard-port setups, but it is worth ruling out.)
+
+6. Confirm the process is alive after restart
+bash
+sudo systemctl restart haproxy
+ps aux | grep '[h]aproxy'
+sudo ss -tlnp | grep ':80'
+curl -v http://127.0.0.1
+If ps shows no haproxy process and ss shows nothing on port 80, the service is dying at startup — the journalctl output from step 3 will tell you exactly why.
+
+Most likely causes in your case
+Given that the config passed haproxy -c and systemctl start returned without error, the top suspects are:
+
+Port 80 already occupied by another service (Apache/nginx/httpd).
+
+HAProxy exiting immediately because of the stats socket directory or permissions.
+
+IPv6 vs IPv4 binding causing localhost to hit the wrong address.
+
+Run the four diagnostic commands above (status, ss, journalctl, ps) and the log line will point to the exact failure.
+Good — the status output is very informative. HAProxy is running, but two separate problems are visible:
+
+Nothing is listening on port 80. Your ss output only shows ttyd on 0.0.0.0:8080. There is no HAProxy listener on 80 (or anywhere else). So curl localhost:80 has nothing to connect to.
+
+The backend servers are DOWN. Server static/static is DOWN, reason: Layer4 conn... and backend 'static' has no server available! — HAProxy cannot establish a TCP connection to the app servers.
+
+There is also a truncated [ALERT] on line 29 of the config that says …tinuing. — that line likely explains why nothing bound to port 80. Let's pull each piece.
+
+🔍 Step 1 — Get the full, untruncated log
+Systemd explicitly hinted at this. Run:
+
+bash
+sudo journalctl -u haproxy -n 100 --no-pager -l
+The -l flag stops line truncation, so you'll see the complete [ALERT] message on line 29. That message is the key to why the port‑80 bind is missing.
+
+🔍 Step 2 — Show the exact config HAProxy is loading
+The service is started with two config sources:
+
+text
+/usr/sbin/haproxy -Ws -f /etc/haproxy/haproxy.cfg -f /etc/haproxy/conf.d -p /run/haproxy.pid
+That -f /etc/haproxy/conf.d means every file in /etc/haproxy/conf.d/ is also loaded. If anything in there defines a frontend with the same name, or a bind that conflicts, it can override or collide with your main config. This is very common in newer KodeKloud images.
+
+Please run:
+
+bash
+sudo cat -n /etc/haproxy/haproxy.cfg
+sudo ls -la /etc/haproxy/conf.d/
+sudo grep -rn "bind\|frontend\|backend" /etc/haproxy/conf.d/ 2>/dev/null
+Line 29 of haproxy.cfg is where the ALERT comes from, so the numbered output will show exactly which directive is being rejected.
+
+Also confirm what user the master process runs as (it must be root to bind port 80):
+
+bash
+ps -o user,pid,cmd -p 49247
+🔍 Step 3 — Test backend connectivity directly (bypass HAProxy)
+The backend is reported DOWN, so test whether stlb01 can even reach the app servers on port 5002:
+
+bash
+curl -v --max-time 5 http://10.244.13.7:5002
+curl -v --max-time 5 http://10.244.195.240:5002
+curl -v --max-time 5 http://10.244.13.4:5002
+or with hostnames:
+
+bash
+curl -v --max-time 5 http://stapp01:5002
+curl -v --max-time 5 http://stapp02:5002
+curl -v --max-time 5 http://stapp03:5002
+If these succeed → the app servers are fine; the problem is only in the HAProxy config (wrong port, wrong section, or conf.d overriding).
+
+If these fail (connection refused / timeout) → the app servers are not actually listening on 5002 from stlb01, or the pod IPs are stale. In that case re-run getent hosts stapp01 stapp02 stapp03 to confirm the IPs are current, and verify with nc -zv 10.244.13.7 5002 (or nmap) whether the port is open at all.
+
+🧠 Likely root causes
+Given the evidence, the top suspects are:
+
+Symptom	Likely cause
+Nothing on :80 despite "Loading success"	Line 29 ALERT — a bind line failed (address in use / duplicate frontend name defined in conf.d/, or binding to 8080 where ttyd already is).
+Backend static all DOWN, Layer4 conn failure	server lines point at unreachable IP/port, or the app servers aren't listening on 5002 from stlb01.
+Config passes haproxy -c but fails at runtime	Syntax check doesn't test socket binding or backend reachability.
+✅ Clean working config to drop in
+Once you've confirmed conf.d/ has nothing that overrides your frontend, replace the entire /etc/haproxy/haproxy.cfg with:
+
+cfg
+global
+    log /dev/log local0
+    log /dev/log local1 notice
+    chroot /var/lib/haproxy
+    stats socket /var/lib/haproxy/stats
+    stats timeout 30s
+    user haproxy
+    group haproxy
+    daemon
+
+defaults
+    mode http
+    log global
+    option httplog
+    option dontlognull
+    timeout connect 5000ms
+    timeout client 50000ms
+    timeout server 50000ms
+
+frontend http_front
+    bind *:80
+    default_backend static
+
+backend static
+    balance     roundrobin
+    server  app1 stapp01:5002 check
+    server  app2 stapp02:5002 check
+    server  app3 stapp03:5002 check
+Save with sudo vi /etc/haproxy/haproxy.cfg (or sudo nano), then:
+
+bash
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+sudo systemctl restart haproxy
+sudo journalctl -u haproxy -n 30 --no-pager -l
+sudo ss -tlnp | grep ':80'
+curl -v http://localhost
+You should now see a listener on 0.0.0.0:80 and the HTML returned. If the backend still shows DOWN, the direct curl tests in Step 3 will tell you whether the problem is network/port on the app servers or just the HAProxy config.
+
+📌 Summary of what to run and send back
+To pinpoint both issues, please paste the output of:
+
+bash
+sudo journalctl -u haproxy -n 100 --no-pager -l
+sudo cat -n /etc/haproxy/haproxy.cfg
+sudo ls -la /etc/haproxy/conf.d/
+sudo grep -rn "bind\|frontend\|backend" /etc/haproxy/conf.d/ 2>/dev/null
+ps -o user,pid,cmd -p 49247
+curl -v --max-time 5 http://stapp01:5002
+That will reveal the exact line‑29 ALERT, whether conf.d/ is overriding your frontend, and whether the app servers are actually reachable on 5002 from stlb01.
+Found it — the config is nearly right, one line is wrong
+Your backend app is correct:
+
+cfg
+backend app
+    balance     roundrobin
+    server  app1 stapp01:5002 check
+    server  app2 stapp02:5002 check
+    server  app3 stapp03:5002 check
+The problem is the frontend on line 68:
+
+cfg
+frontend main
+    bind *:5000        ← HAProxy is listening on 5000, not 80
+That's why curl http://localhost (port 80) gets connection refused — nothing is bound to 80. The log warning about static/static being DOWN is harmless: that's the stock default backend pointing at 127.0.0.1:4331 (nothing runs there), and it's only used for paths matching the /static, .jpg, .css ACLs. A request to / falls through to default_backend app, which is healthy. So ignore the static warnings.
+
+Note also line 29 pidfile /var/run/haproxy.pid is what triggers the harmless 'pidfile' already specified. Continuing. ALERT (systemd passes -p /run/haproxy.pid). It does not prevent startup, so you can leave it.
+
+✅ The fix — change bind *:5000 → bind *:80
+bash
+sudo vi /etc/haproxy/haproxy.cfg
+On line 68, change:
+
+cfg
+    bind *:5000
+to:
+
+cfg
+    bind *:80
+Everything else stays as-is — including line 36 stats socket /var/lib/haproxy/stats, which the task requires you to keep.
+
+🔁 Apply and verify
+bash
+sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+sudo systemctl restart haproxy
+sudo ss -tlnp | grep ':80'
+curl http://localhost
+You should now see:
+
+ss output: LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("haproxy",...))
+
+curl http://localhost returns the website HTML
+
+Run curl http://localhost a few times to confirm roundrobin rotates across the three app servers.
+
+🧹 Optional cleanup (not required)
+If the recurring static/static is DOWN warnings bother you, you can either:
+
+Remove the backend static block (lines 78–80) and the two acl/use_backend lines (69–72), so everything goes to backend app; or
+
+Point it at a real app server too, e.g. server static stapp01:5002 check.
+
+But the task only requires that the app servers are in the load balancer and HAProxy serves on port 80 — both satisfied by the one-line change. The static backend being down does not affect curl http://localhost.
+
+📌 Summary
+Line	Current	Change to
+68	bind *:5000	bind *:80
+36	stats socket /var/lib/haproxy/stats	keep (required)
+29	pidfile /var/run/haproxy.pid	leave (harmless duplicate ALERT)
+80	server static 127.0.0.1:4331 check	leave (unused by /, only logs warning)
+That single edit — 5000 → 80 — is what makes curl http://localhost work.
+
