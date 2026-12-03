@@ -1,0 +1,183 @@
+We are working on hardening Apache web server on all app servers. As a part of this process we want to add some of the Apache response headers for security purpose. 
+We are testing the settings one by one on all app servers. As per details mentioned below enable these headers for Apache:
+
+Install httpd package on App Server 3 using yum and configure it to run on 6000 port, make sure to start its service.
+
+Create an index.html file under Apache's default document root i.e /var/www/html and add below given content in it.
+
+Welcome to the xFusionCorp Industries!
+
+Configure Apache to enable below mentioned headers:
+
+X-XSS-Protection header with value 1; mode=block
+
+X-Frame-Options header with value SAMEORIGIN
+
+X-Content-Type-Options header with value nosniff
+
+Note: You can test using curl on the given app server as LBR URL will not work for this task.
+
+SOLUTION
+To harden the Apache web server on App Server 3 (stapp03), you need to install the service, configure it to listen on a custom port, and add the specified security headers. The key steps involve editing the main configuration file, handling SELinux, and ensuring the firewall allows traffic on the new port.
+
+🔧 Step 1: Connect to App Server 3 and Install httpd
+SSH into App Server 3 using the appropriate user credentials for your lab environment (often banner or tony).
+
+bash
+ssh banner@stapp03
+Install the httpd package using yum:
+
+bash
+sudo yum install httpd -y
+⚙️ Step 2: Configure Apache to Listen on Port 6000
+The default httpd.conf file listens on port 80. You need to change this and also update the SELinux policy and firewall rules, as these are common blockers for custom ports.
+
+Edit the main configuration file:
+
+bash
+sudo vi /etc/httpd/conf/httpd.conf
+Locate the Listen directive (it will be Listen 80) and change it to:
+
+apache
+Listen 6000
+Save and exit the editor.
+
+Update the SELinux policy to allow Apache to bind to port 6000. Without this, the service will fail to start.
+
+First, check if policycoreutils-python-utils is installed (needed for the semanage command). If not, install it:
+
+bash
+sudo yum install policycoreutils-python-utils -y
+Add port 6000 to the http_port_t SELinux context:
+
+bash
+sudo semanage port -a -t http_port_t -p tcp 6000
+You can verify the change with: sudo semanage port -l | grep http_port_t
+
+Open port 6000 in the firewall (if firewalld is active):
+
+bash
+sudo firewall-cmd --permanent --add-port=6000/tcp
+sudo firewall-cmd --reload
+📄 Step 3: Create the index.html File
+Create the default web page as requested.
+
+bash
+sudo echo "Welcome to the xFusionCorp Industries!" > /var/www/html/index.html
+🛡️ Step 4: Enable the Security Headers
+These headers are added using the mod_headers module. It is typically enabled by default, but you can confirm it is loaded by checking for the LoadModule headers_module line in httpd.conf. You can add the header directives either globally or within a <VirtualHost> block. Adding them to the main server configuration is sufficient for this task.
+
+Edit the httpd.conf file again:
+
+bash
+sudo vi /etc/httpd/conf/httpd.conf
+Add the following lines at the end of the file, or within the main <Directory> or server context (outside any specific <VirtualHost> blocks for a global effect):
+
+apache
+# Security Headers
+Header always set X-XSS-Protection "1; mode=block"
+Header always set X-Frame-Options "SAMEORIGIN"
+Header always set X-Content-Type-Options "nosniff"
+The always condition ensures the headers are sent even for error responses.
+
+Save and exit the editor.
+
+🚀 Step 5: Start and Enable the Service
+Start the httpd service:
+
+bash
+sudo systemctl start httpd
+Enable it to start on boot (recommended for persistence):
+
+bash
+sudo systemctl enable httpd
+Verify the service is running:
+
+bash
+sudo systemctl status httpd
+✅ Step 6: Verify the Configuration
+Since the load balancer URL will not work for this task, you must test locally on the App Server using curl.
+
+Test the website content:
+
+bash
+curl http://localhost:6000
+You should see the output: Welcome to the xFusionCorp Industries!
+
+Test the security headers:
+
+bash
+curl -I http://localhost:6000
+The output (headers) should include the following lines:
+
+text
+X-XSS-Protection: 1; mode=block
+X-Frame-Options: SAMEORIGIN
+X-Content-Type-Options: nosniff
+💡 Key Points to Remember
+SELinux is Critical: On RHEL/CentOS systems, simply changing the Listen directive is not enough; you must also update the SELinux port policy, or the service will fail to start.
+
+Firewall: If the firewall is active, the new port must be explicitly allowed for external access (though local curl tests will work regardless).
+
+No sudo Inside Scripts: For this task, you are performing the configuration manually. If you were to automate this in a script, the script itself would need to be run with sudo privileges, but you would not prefix each command inside the script with sudo if it is already running as root.
+
+
+What's Actually Happening
+The mystery is solved: index.html does not exist, so Apache is returning a 403 Forbidden for http://localhost:6000/ because:
+
+There is no index.html in /var/www/html to serve as the directory index.
+
+CentOS/RHEL ships /etc/httpd/conf.d/welcome.conf, which disables directory listing (Options -Indexes) and serves a custom 403 error page for /. That error page is what you saw (with the headers still attached — which is why your security headers looked fine).
+
+So the config is good; the content file is simply missing. Let's create it properly.
+
+🛠️ Fix
+1. Create index.html with the correct content (use sudo tee, not sudo echo >)
+bash
+echo "Welcome to the xFusionCorp Industries!" | sudo tee /var/www/html/index.html
+2. Set correct ownership and permissions
+bash
+sudo chown root:root /var/www/html/index.html
+sudo chmod 644 /var/www/html/index.html
+Verify:
+
+bash
+ls -la /var/www/html/index.html
+# -rw-r--r--. 1 root root 39 ... index.html
+3. (Optional but recommended) Remove the default welcome config
+On CentOS, welcome.conf forces the 403 behavior for / even after you add an index — it's safe to disable it to avoid confusion:
+
+bash
+sudo mv /etc/httpd/conf.d/welcome.conf /etc/httpd/conf.d/welcome.conf.bak
+This is optional. Once index.html exists, welcome.conf won't interfere with / serving the file. But removing it eliminates any doubt.
+
+4. Restart Apache
+bash
+sudo systemctl restart httpd
+sudo systemctl status httpd --no-pager
+5. Verify
+bash
+curl -I http://localhost:6000
+curl  http://localhost:6000
+Expected output for -I:
+
+text
+HTTP/1.1 200 OK
+...
+X-XSS-Protection: 1; mode=block
+X-Frame-Options: SAMEORIGIN
+X-Content-Type-Options: nosniff
+...
+Expected body:
+
+text
+Welcome to the xFusionCorp Industries!
+📋 Sanity Checklist
+Check	Command	Expected
+File exists & readable	ls -la /var/www/html/index.html	-rw-r--r-- root root
+DocumentRoot correct	grep ^DocumentRoot /etc/httpd/conf/httpd.conf	/var/www/html
+DirectoryIndex includes index.html	grep DirectoryIndex /etc/httpd/conf/httpd.conf	index.html
+Directory access allowed	grep -A3 '<Directory "/var/www/html">' /etc/httpd/conf/httpd.conf	Require all granted
+Port listening	ss -tlnp | grep 6000	LISTEN ... :6000
+httpd active	systemctl is-active httpd	active
+Once the file is in place with 644 permissions, the 403 will turn into a 200 OK with all three security headers intact — and the task is complete.
