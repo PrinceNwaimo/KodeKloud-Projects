@@ -1,0 +1,275 @@
+The Nautilus DevOps team is testing some applications deployment on some of the application servers. 
+They need to deploy a nginx container on Application Server 2. Please complete the task as per details given below:
+On Application Server 2 create a container named nginx_2 using image nginx with alpine tag and make sure container is in running state.
+
+SOLUTION
+To deploy the required container on Application Server 2, you can use a single docker run command. The nginx:alpine image is a lightweight version of Nginx that includes a default command to keep the container running in the foreground.
+
+🚀 Deployment Command
+Run the following command on Application Server 2:
+
+bash
+docker run -d --name nginx_2 nginx:alpine
+What this command does:
+
+-d: Runs the container in detached mode (in the background), so it won't block your terminal.
+
+--name nginx_2: Assigns the exact name nginx_2 to the container.
+
+nginx:alpine: Specifies the image name (nginx) and the required tag (alpine).
+
+Optional: If you also need to access the Nginx service from outside the server, you can map a host port (e.g., 8080) to the container's port 80 by adding -p 8080:80 to the command. However, the task only requires the container to be running, so the basic command above is sufficient.
+
+✅ Verification
+After running the command, confirm that the container is active:
+
+bash
+docker ps
+You should see an entry for nginx_2 with a status of Up (e.g., Up 10 seconds) and the image listed as nginx:alpine. This verifies that the deployment was successful.
+
+QUESTION 2:
+The Nautilus team wants to create a debug container on Application Server 2. However, they had some specific requirements related to the CMD. Please complete the task as per details given below:
+
+
+a. On Application Server 2 create a container named debug_2 using image ubuntu/apache2:latest.
+
+b. Overwrite the default CMD with command sleep 1000.
+
+c. Make sure the container is in running state.
+
+Verify Task
+SOLUTION
+Run the following on Application Server 2:
+
+bash
+docker run -d --name debug_2 ubuntu/apache2:latest sleep 1000
+This creates the container debug_2 from ubuntu/apache2:latest, overrides the default CMD with sleep 1000, and runs it in the background.
+
+Verify the task
+bash
+docker ps --filter name=debug_2
+Expected: container debug_2 is listed with status Up.
+
+Also verify the overridden CMD:
+
+bash
+docker inspect -f '{{.State.Status}} {{.Config.Cmd}}' debug_2
+Expected output similar to:
+
+text
+running [sleep 1000]
+If a container named debug_2 already exists, remove it first:
+
+bash
+docker rm -f debug_2
+Then rerun the docker run command above.
+
+QUESTION 3:
+We received a request to copy some of the data from one of the docker containers to the docker host. The container is running on App Server 2 in Stratos Datacenter. 
+Below are more details about the task:
+On App Server 2 in Stratos Datacenter copy an encrypted file /tmp/test.txt.gpg from development_3 docker container to the docker host in /tmp location. Please do not try to modify this file in any way.
+
+Verify Tasks
+Run the following on App Server 2:
+
+bash
+docker cp development_3:/tmp/test.txt.gpg /tmp/test.txt.gpg
+This copies the encrypted file from the development_3 container to the Docker host at /tmp/test.txt.gpg without modifying the file inside the container.
+
+Verify the task
+
+SOLUTION
+
+Confirm the file exists on the host:
+
+bash
+ls -l /tmp/test.txt.gpg
+Compare checksums between the container file and the host copy to confirm it was copied unchanged:
+
+bash
+docker exec development_3 sha256sum /tmp/test.txt.gpg
+sha256sum /tmp/test.txt.gpg
+The two checksums should match. Do not decrypt or modify the .gpg file.
+
+QUESTION 4:
+The Nautilus DevOps team has some confidential data present on App Server 2 in Stratos Datacenter. 
+There is a container ubuntu_latest running on the same server. We received a request to copy some of the data from the docker host to the container. Below are more details about the task:
+On App Server 2 in Stratos Datacenter copy an encrypted file /tmp/nautilus.txt.gpg from docker host to ubuntu_latest container (running on same server) in /usr/src/ location (create this location if doesn't exit). Please do not try to modify this file in any way.
+
+Verify Tasks
+
+SOLUTION
+On App Server 2, run:
+
+bash
+docker exec ubuntu_latest mkdir -p /usr/src
+docker cp /tmp/nautilus.txt.gpg ubuntu_latest:/usr/src/nautilus.txt.gpg
+This creates /usr/src inside the container if it doesn’t exist, then copies the encrypted file from the Docker host into the container without modifying it.
+
+Verify
+Confirm the file exists inside the container:
+
+bash
+docker exec ubuntu_latest ls -l /usr/src/nautilus.txt.gpg
+Compare checksums to confirm the file was copied unchanged:
+
+bash
+sha256sum /tmp/nautilus.txt.gpg
+docker exec ubuntu_latest sha256sum /usr/src/nautilus.txt.gpg
+The two checksums should match. Do not decrypt or modify the .gpg file.
+
+QUESTION 5:
+The Nautilus DevOps team is doing some cleanup work on all servers in Stratos DC. They were also looking for some unwanted and heavy docker images if present and can be cleaned.
+
+
+On App Server 2 in Stratos Datacenter look for the docker images with size more than 100MB, delete all such docker images.
+
+Verify Task
+
+SOLUTION
+Run the following on App Server 2.
+
+1. List images and identify those larger than 100 MB
+bash
+docker images --format '{{.Repository}}:{{.Tag}}\t{{.Size}}' | sort -k2 -hr
+2. Delete all images larger than 100 MB
+bash
+docker images --format '{{.ID}} {{.Size}}' \
+  | awk '$2 ~ /TB|GB/ || ($2 ~ /MB/ && $2+0 > 100) {print $1}' \
+  | xargs -r docker rmi -f
+This catches:
+
+Any image sized in GB/TB
+
+Any image sized in MB where the numeric value is greater than 100
+
+3. Verify no image larger than 100 MB remains
+bash
+docker images --format '{{.Repository}}:{{.Tag}}\t{{.Size}}' | sort -k2 -hr
+Expected result: no image listed with size greater than 100 MB.
+
+Note: If an image is still present because it is referenced by a running or stopped container, that container must be stopped/removed first. The -f flag forces removal where possible, but running containers can still prevent full image deletion.
+
+QUESTION 6:
+We need some docker images on Application Server 2, these images will be used to create some containers later. Pull below mentioned images on Application Server 2 in Stratos DC.
+a. redis:alpine
+b. memcached:alpine
+
+Verify Task
+
+SOLUTION
+On App Server 2, run:
+
+bash
+docker pull redis:alpine
+docker pull memcached:alpine
+Verify the images were pulled
+bash
+docker images | grep -E 'redis|memcached'
+Expected output should include:
+
+text
+redis        alpine       ...
+memcached    alpine       ...
+You can also verify individually:
+
+bash
+docker image inspect redis:alpine >/dev/null && echo "redis:alpine present"
+docker image inspect memcached:alpine >/dev/null && echo "memcached:alpine present"
+Both images should now be available locally on App Server 2.
+
+QUESTION 7:
+The Nautilus DevOps team is planning to do some cleanup on App Server 2 in Stratos Datacenter, some old and unused docker networks need to be deleted. Find below more details:
+Delete a docker network named php-network from App Server 2 in Stratos Datacenter.
+
+Verify Tasks
+
+SOLUTION
+On App Server 2, run:
+
+bash
+docker network rm php-network
+Verify the network is deleted
+bash
+docker network ls | grep php-network
+Expected: no output (the network no longer exists).
+
+You can also confirm explicitly:
+
+bash
+docker network inspect php-network
+Expected: an error like No such network: php-network, confirming deletion.
+
+If deletion fails because containers are still attached, inspect and disconnect/remove those containers first, then rerun docker network rm php-network.
+
+QUESTION 8:
+The Nautilus DevOps team is planning to setup/create some docker containers on App Server 2 in Stratos Datacenter, some prerequisites are needs to be done on this server. Find below more details:
+Create a new network named mysql-network using the bridge driver. Allocate subnet 182.18.0.0/24, configure Gateway 182.18.0.1.
+
+SOLUTION
+On App Server 2, run:
+
+bash
+docker network create \
+  --driver bridge \
+  --subnet 182.18.0.0/24 \
+  --gateway 182.18.0.1 \
+  mysql-network
+Verify the network
+bash
+docker network inspect mysql-network
+Confirm the output shows:
+
+"Name": "mysql-network"
+
+"Driver": "bridge"
+
+"Subnet": "182.18.0.0/24"
+
+"Gateway": "182.18.0.1"
+
+You can also verify briefly with:
+
+bash
+docker network ls | grep mysql-network
+docker network inspect -f '{{.Name}} {{.Driver}} {{range .IPAM.Config}}{{.Subnet}} {{.Gateway}}{{end}}' mysql-network
+Expected output similar to:
+
+text
+mysql-network bridge 182.18.0.0/24 182.18.0.1
+
+QUESTION 9:
+There were some containers created by the DevOps team on App Server 2 in Stratos DC, and those were running fine till yesterday. 
+Team found that those containers were exited somehow today, look into the issue and make sure all containers are in running state. Below is the name of two containers which were exited:
+a. lab1_container
+b. lab2_container
+
+Verify Tasks
+
+SOLUTION
+On App Server 2, first inspect the status of the two containers and check why they exited:
+
+bash
+docker ps -a --filter name=lab1_container
+docker ps -a --filter name=lab2_container
+
+docker logs lab1_container
+docker logs lab2_container
+Start the exited containers
+bash
+docker start lab1_container lab2_container
+Verify both are running
+bash
+docker ps --filter name=lab1_container --filter name=lab2_container
+Expected: both containers listed with status Up ....
+
+You can also verify with:
+
+bash
+docker inspect -f '{{.Name}} -> {{.State.Status}}' lab1_container lab2_container
+Expected output similar to:
+
+text
+/lab1_container -> running
+/lab2_container -> running
+If either container exits again immediately, check its logs (docker logs <container>) to diagnose the root cause (e.g., a failing command, missing config, or exhausted resources), then fix the underlying issue and start it again.
