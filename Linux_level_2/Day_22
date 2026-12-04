@@ -1,0 +1,120 @@
+We have confidential data that needs to be transferred to a remote location, so we need to encrypt that data.We also need to decrypt data we received from a remote location in order to understand its content.
+On storage server in Stratos Datacenter we have private and public keys stored at /home /*_key.asc. Use these keys to perform the following actions.
+- Encrypt /home/encrypt_me.txt to /home/encrypted_me.asc.
+- Decrypt /home/decrypt_me.asc to /home/decrypted_me.txt. (Passphrase for decryption and encryption is kodekloud).
+- The user ID you can use is kodekloud@kodekloud.com.
+
+SOLUTION
+On the storage server, import the provided keys and use GPG to encrypt/decrypt. Run these steps as the user who can access /home/*_key.asc (usually your logged-in user; if permissions block you, use sudo consistently for all gpg commands so the same keyring is used).
+
+1. SSH to the storage server and inspect the keys
+bash
+ssh <user>@ststor01
+ls -l /home/*_key.asc
+You should see a public and private key file, e.g. /home/public_key.asc and /home/private_key.asc.
+
+2. Import both keys
+bash
+gpg --import /home/*_key.asc
+Verify the expected user ID is present:
+
+bash
+gpg --list-keys
+You should see kodekloud@kodekloud.com.
+
+3. Encrypt /home/encrypt_me.txt → /home/encrypted_me.asc
+Encryption uses the public key:
+
+bash
+gpg --batch --yes --trust-model always --armor \
+  --output /home/encrypted_me.asc \
+  --recipient kodekloud@kodekloud.com \
+  --encrypt /home/encrypt_me.txt
+--armor produces ASCII-armored .asc output.
+
+--trust-model always avoids the “key not trusted” prompt.
+
+4. Decrypt /home/decrypt_me.asc → /home/decrypted_me.txt
+Decryption uses the private key and the passphrase kodekloud:
+
+bash
+gpg --batch --yes --pinentry-mode loopback --passphrase kodekloud \
+  --output /home/decrypted_me.txt \
+  --decrypt /home/decrypt_me.asc
+--pinentry-mode loopback allows the passphrase to be supplied non-interactively.
+
+5. Verify the results
+bash
+ls -l /home/encrypted_me.asc /home/decrypted_me.txt
+cat /home/decrypted_me.txt
+Optionally confirm the encrypted file is GPG-armored:
+
+bash
+head -1 /home/encrypted_me.asc
+It should start with:
+
+text
+-----BEGIN PGP MESSAGE-----
+Common fixes
+No public key during encryption → import the public key file again: gpg --import /home/public_key.asc
+
+No secret key during decryption → import the private key file: gpg --import /home/private_key.asc
+
+Inappropriate ioctl for device → include --pinentry-mode loopback as shown above.
+
+Output file already exists → --yes is already included; or remove the old file first.
+
+If you used sudo for import, use sudo for the encrypt/decrypt commands too, so GPG uses the same keyring.
+
+Once cat /home/decrypted_me.txt shows the expected plaintext and /home/encrypted_me.asc exists, the task is complete.
+
+The error is a filesystem permission issue, not a GPG issue: /home itself is owned by root and isn't writable by natasha, and /home/encrypt_me.txt is likely root-owned too. GPG can't create /home/encrypted_me.asc or read the input file.
+
+Confirm that first:
+
+bash
+ls -ld /home
+ls -l /home/encrypt_me.txt /home/decrypt_me.asc /home/*_key.asc
+You'll almost certainly see /home as drwxr-xr-x root root and the files owned by root. So the fix is to run the GPG operations with sudo — but you must also import the keys into root's keyring, because sudo gpg won't see the keys you imported as natasha.
+
+1. Import the keys as root
+bash
+sudo gpg --import /home/*_key.asc
+sudo gpg --list-keys
+You should see kodekloud <kodekloud@kodekloud.com> in root's keyring (/root/.gnupg). Do not skip this — it's the key reason a naive sudo gpg --encrypt would fail with "No public key".
+
+2. Encrypt with sudo
+bash
+sudo gpg --batch --yes --trust-model always --armor \
+  --output /home/encrypted_me.asc \
+  --recipient kodekloud@kodekloud.com \
+  --encrypt /home/encrypt_me.txt
+3. Decrypt with sudo
+bash
+sudo gpg --batch --yes --pinentry-mode loopback --passphrase kodekloud \
+  --output /home/decrypted_me.txt \
+  --decrypt /home/decrypt_me.asc
+4. Verify
+bash
+sudo ls -l /home/encrypted_me.asc /home/decrypted_me.txt
+sudo head -1 /home/encrypted_me.asc      # should be -----BEGIN PGP MESSAGE-----
+sudo cat /home/decrypted_me.txt
+5. (Optional) Make the outputs readable by natasha
+bash
+sudo chown natasha:natasha /home/encrypted_me.asc /home/decrypted_me.txt
+Alternative if you'd rather not use root's keyring
+You can keep using natasha's keyring and only use sudo for the file I/O:
+
+bash
+# encrypt to stdout, write with sudo
+gpg --batch --yes --trust-model always --armor \
+  --recipient kodekloud@kodekloud.com \
+  --encrypt /home/encrypt_me.txt | sudo tee /home/encrypted_me.asc > /dev/null
+
+# decrypt to stdout, write with sudo
+gpg --batch --yes --pinentry-mode loopback --passphrase kodekloud \
+  --decrypt /home/decrypt_me.asc | sudo tee /home/decrypted_me.txt > /dev/null
+This works as long as /home/encrypt_me.txt and /home/decrypt_me.asc are readable by natasha (usually they're mode 644, so they are). If they're 600 root, this variant fails on the input side and you should use the sudo gpg --import approach from steps 1–3 instead.
+
+Bottom line: the keys are imported correctly, but /home is root-owned. Import the keys as root (sudo gpg --import …), then run the encrypt and decrypt commands with sudo — that will resolve both "Permission denied" errors.
+
