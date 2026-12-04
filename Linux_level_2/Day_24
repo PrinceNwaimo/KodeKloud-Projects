@@ -1,0 +1,170 @@
+We have a backup management application UI hosted on Nautilus's backup server in Stratos DC. 
+That backup management application code is deployed under Apache on the backup server itself, and Nginx is running as a reverse proxy on the same server. 
+Apache and Nginx ports are 3001 and 8098, respectively. We have to install the iptables firewall on the server. Make the appropriate changes to fulfill the requirements mentioned below:
+
+We want to open all incoming connections to Nginx's port and block all incoming connections to Apache's port. Also make sure rules are permanent.
+
+SOLUTION
+To configure the firewall on the backup server, you'll need to install the iptables-services package (which provides both the iptables command and the service to make rules persistent), then add the rules and save them.
+
+📦 1. Install iptables and the persistence service
+On RHEL/CentOS-based systems (like the Stratos servers), run:
+
+bash
+sudo yum install -y iptables iptables-services
+This ensures you have both the firewall utility and the systemd service needed to keep rules across reboots.
+
+🔧 2. Add the rules to allow Nginx (8098) and block Apache (3001)
+Before adding new rules, it's a good idea to see the current rule set:
+
+bash
+sudo iptables -L -n --line-numbers
+Then, append the two required rules to the INPUT chain. Order matters—it's best to place the specific ACCEPT rule for Nginx before any general DROP or REJECT rules that might already exist. You can use -I INPUT 1 to insert at the top, ensuring it's evaluated first.
+
+bash
+# Allow all incoming traffic to Nginx on port 8098
+sudo iptables -I INPUT 1 -p tcp --dport 8098 -j ACCEPT
+
+# Block all incoming traffic to Apache on port 3001
+sudo iptables -I INPUT 1 -p tcp --dport 3001 -j DROP
+Note: The second command (-I INPUT 1) inserts the DROP rule at the very top. Since the Nginx rule was inserted first, the final order will be: DROP 3001, ACCEPT 8098, followed by the rest of your existing rules. This is the safest arrangement.
+
+Verify the new rules are present:
+
+bash
+sudo iptables -L INPUT -n --line-numbers
+💾 3. Make the rules permanent
+After adding the rules, you must save the current configuration so it is reloaded automatically on boot.
+
+bash
+sudo service iptables save
+This writes the active rules to /etc/sysconfig/iptables.
+
+Finally, ensure the iptables service is enabled to start at boot:
+
+bash
+sudo systemctl enable iptables
+sudo systemctl start iptables
+✅ 4. Verify persistence and test
+Check the saved file contains your new rules:
+
+bash
+sudo cat /etc/sysconfig/iptables | grep -E '8098|3001'
+You should see lines containing --dport 8098 -j ACCEPT and --dport 3001 -j DROP.
+
+Test connectivity (from a separate machine, if possible):
+
+Nginx (should succeed): curl http://<backup-server-ip>:8098 should return the application page.
+
+Apache (should fail): curl http://<backup-server-ip>:3001 should time out or be refused, confirming the DROP rule is working.
+
+If you need to make further changes later, just adjust the rules with iptables commands and run sudo service iptables save again to persist them.
+
+Your rules were added correctly to the live firewall, but they were not saved to disk because the service command is unavailable on this system, so /etc/sysconfig/iptables never received them. To make the rules permanent, you need to write the current in-memory rules directly to that file using iptables-save, and then ensure the iptables service is enabled to load them on boot.
+
+🔍 First, verify the live rules are still present
+Because you started the iptables service after the failed save, it may have loaded an empty configuration. Check the current live rules:
+
+bash
+sudo iptables -L INPUT -n --line-numbers
+If you still see the DROP rule for port 3001 and the ACCEPT rule for port 8098, you can proceed to save. If the rules are gone, re-add them first:
+
+bash
+sudo iptables -I INPUT 1 -p tcp --dport 8098 -j ACCEPT
+sudo iptables -I INPUT 1 -p tcp --dport 3001 -j DROP
+💾 Save the rules to the persistent file
+Use iptables-save to export the current rule set to the file that the iptables service reads at boot:
+
+bash
+sudo iptables-save > /etc/sysconfig/iptables
+✅ Confirm the rules are now in the file
+Check that the file contains the two required rules:
+
+bash
+sudo cat /etc/sysconfig/iptables
+You should see lines similar to:
+
+text
+-A INPUT -p tcp -m tcp --dport 3001 -j DROP
+-A INPUT -p tcp -m tcp --dport 8098 -j ACCEPT
+🔁 Ensure the service will load them on boot
+You already enabled the iptables service, which is correct. To confirm it is set to start automatically:
+
+bash
+sudo systemctl is-enabled iptables
+It should return enabled. If you want to be certain the service will load the saved rules, you can restart it now (the file now contains the correct rules, so a restart will load them properly):
+
+bash
+sudo systemctl restart iptables
+After restarting, re-check that the live rules are still present:
+
+bash
+sudo iptables -L INPUT -n --line-numbers
+💡 Why this works
+iptables-save dumps the live kernel rules to /etc/sysconfig/iptables.
+
+The iptables systemd service reads that file on start, restoring the rules at boot.
+
+You have already enabled the service, so the rules will be reapplied automatically after a reboot.
+
+Once /etc/sysconfig/iptables contains the DROP rule for 3001 and the ACCEPT rule for 8098, and the iptables service is enabled, your firewall configuration is permanent and meets the task requirements.
+The restart wiped your live rules because the save never succeeded — and the save failed because of a classic shell redirect gotcha:
+
+text
+sudo iptables-save > /etc/sysconfig/iptables
+The > redirection runs in your shell (as clint), not under sudo, so you get "Permission denied" writing to /etc/sysconfig/. Only the iptables-save binary ran as root. You need the redirection itself to happen as root.
+
+Also note the current live rules (after restart) have a REJECT all at line 5 — your rules must go above that, so -I INPUT 1 is correct.
+
+1. Re-add the rules
+bash
+sudo iptables -I INPUT 1 -p tcp --dport 8098 -j ACCEPT
+sudo iptables -I INPUT 1 -p tcp --dport 3001 -j DROP
+Verify they sit above the REJECT:
+
+bash
+sudo iptables -L INPUT -n --line-numbers
+You should see:
+
+text
+1  DROP    tcp -- ... tcp dpt:3001
+2  ACCEPT  tcp -- ... tcp dpt:8098
+3  ACCEPT  all ...
+...
+6  REJECT  all ...
+2. Save with the redirect running as root
+Use tee (the pipeline's tee runs under sudo), or wrap in sudo sh -c:
+
+Option A — tee (recommended):
+
+bash
+sudo iptables-save | sudo tee /etc/sysconfig/iptables > /dev/null
+Option B — sh -c:
+
+bash
+sudo sh -c 'iptables-save > /etc/sysconfig/iptables'
+3. Confirm the file now contains the rules
+bash
+sudo grep -E '8098|3001' /etc/sysconfig/iptables
+Expected:
+
+text
+-A INPUT -p tcp -m tcp --dport 3001 -j DROP
+-A INPUT -p tcp -m tcp --dport 8098 -j ACCEPT
+4. Prove persistence by restarting the service
+bash
+sudo systemctl restart iptables
+sudo iptables -L INPUT -n --line-numbers
+The DROP 3001 and ACCEPT 8098 rules should still be there after the restart. That confirms they're loaded from /etc/sysconfig/iptables at boot.
+
+5. (Optional but good) Verify from another host
+From the jump host or another server:
+
+bash
+curl http://stbkp01:8098   # should succeed
+curl http://stbkp01:3001   # should be blocked / time out
+Why it broke before
+Action	Result
+sudo iptables-save > /etc/sysconfig/iptables	Redirect ran as clint → Permission denied, file unchanged
+sudo systemctl restart iptables	Service loaded the unchanged/empty file → your live rules were replaced with the default set (ending in REJECT)
+Fixing the redirect (tee or sh -c) is the whole fix — after that, the restart will preserve the rules instead of wiping them. iptables service is already enabled, so nothing else is needed for persistence across reboots.
