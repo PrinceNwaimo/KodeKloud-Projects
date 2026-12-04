@@ -1,0 +1,476 @@
+xFusionCorp Industries uses some monitoring tools to check the status of every service, application, etc running on the systems. 
+Recently, the monitoring system identified that Apache service is not running on some of the Nautilus Application Servers in Stratos Datacenter.
+
+1. Identify the faulty Nautilus Application Server and fix the issue. Also, make sure Apache service is up and running on all Nautilus Application Servers. 
+Do not try to stop any kind of firewall that is already running.
+
+2. Apache is running on 5001 port on all Nautilus Application Servers and its document root must be /var/www/html on all app servers.
+
+3. Finally you can test from jump host using curl command to access Apache on all app servers and it should be reachable and you should get some static page. E.g. curl http://stapp01:5001/.
+
+SOLUTION
+To resolve the issue, you need to systematically check each Nautilus Application Server (stapp01, stapp02, stapp03). The problem could be a stopped service, a misconfiguration, a port conflict, or a firewall rule blocking access. The following steps will guide you through identifying and fixing the faulty server(s), ensuring Apache runs on the correct port and document root, and finally verifying accessibility from the jump host.
+
+🔍 Step 1: Identify the Faulty Server(s)
+Log in to each application server (e.g., via SSH) and check the status of the Apache service. The monitoring system has flagged that the service is not running on some servers.
+
+bash
+sudo systemctl status httpd
+If the output shows inactive (dead), that server is faulty and needs to be fixed.
+
+Even if the service is active, you must still verify its configuration later, as it might be listening on the wrong port or have an incorrect document root.
+
+🛠️ Step 2: Fix the Apache Service
+Once you have identified a server where Apache is not running, follow these sub-steps to bring it back up and ensure it is correctly configured.
+
+2.1 Install or Reinstall Apache (if necessary)
+If the service is not installed or is corrupted, reinstall it:
+
+bash
+sudo yum install httpd -y
+This is a common first step in KodeKloud troubleshooting tasks.
+
+2.2 Start and Enable the Service
+
+bash
+sudo systemctl start httpd
+sudo systemctl enable httpd
+2.3 Check for Port Conflicts
+A very common cause of Apache failing to start is that another process is already using the required port (5001). Use netstat or ss to check:
+
+bash
+sudo netstat -lntp | grep 5001
+# or
+sudo ss -lntp | grep 5001
+If another process (e.g., sendmail) is listening on port 5001, stop and disable that conflicting service:
+
+bash
+sudo systemctl stop sendmail
+sudo systemctl disable sendmail
+This exact scenario (sendmail occupying the port) is a known issue in these labs.
+
+⚙️ Step 3: Configure Apache for Port 5001 and Document Root
+On every application server, the Apache configuration must be set to listen on port 5001 and serve files from /var/www/html.
+
+Edit the main Apache configuration file:
+
+bash
+sudo vi /etc/httpd/conf/httpd.conf
+Find the Listen directive and change it to:
+
+apache
+Listen 5001
+This is a required step for the task.
+
+Ensure the DocumentRoot points to /var/www/html:
+
+apache
+DocumentRoot "/var/www/html"
+You can also add or verify a <VirtualHost *:5001> block that sets the same DocumentRoot and grants access permissions.
+
+After making changes, test the configuration syntax and restart Apache:
+
+bash
+sudo apachectl configtest
+sudo systemctl restart httpd
+🛡️ Step 4: Ensure Firewall Rules Allow Port 5001 (Without Stopping the Firewall)
+The instruction explicitly states do not stop any firewall that is already running. Instead, you must add a rule to permit traffic on port 5001.
+
+Check the current firewall rules:
+
+bash
+sudo iptables -L -n
+If you see a REJECT rule that is blocking traffic, insert an ACCEPT rule for port 5001 at the top of the INPUT chain:
+
+bash
+sudo iptables -I INPUT 1 -p tcp --dport 5001 -j ACCEPT
+This method ensures the allow rule is evaluated before any reject rule. If the server uses firewalld, use the appropriate firewall-cmd commands to open the port in the public zone instead.
+
+✅ Step 5: Verify from the Jump Host
+After fixing and configuring all servers, return to the jump host and test connectivity to each app server using curl.
+
+bash
+curl http://stapp01:5001/
+curl http://stapp02:5001/
+curl http://stapp03:5001/
+A successful response will return the static content (e.g., the default Apache test page) from /var/www/html. You can also use telnet to quickly check port reachability:
+
+bash
+telnet stapp01 5001
+This final verification confirms that the service is running, correctly configured, and reachable through the firewall.
+
+📋 Summary of Key Commands
+Task	Command
+Check service status	sudo systemctl status httpd
+Install Apache	sudo yum install httpd -y
+Start & enable Apache	sudo systemctl start httpd && sudo systemctl enable httpd
+Find port conflict	sudo netstat -lntp | grep 5001
+Edit configuration	sudo vi /etc/httpd/conf/httpd.conf (set Listen 5001 & DocumentRoot "/var/www/html")
+Test configuration & restart	sudo apachectl configtest && sudo systemctl restart httpd
+Allow port in iptables	sudo iptables -I INPUT 1 -p tcp --dport 5001 -j ACCEPT
+Test from jump host	curl http://stapp01:5001/
+By following these steps, you will have identified the faulty server(s), corrected the Apache configuration, ensured the firewall permits the necessary traffic, and verified that all Nautilus Application Servers are serving content on port 5001 as required.
+
+Good — stapp01 is now running and listening on port 5001. That confirms the service start worked, but you're only partway through the task. Here's exactly what to do next.
+
+1. Verify stapp01 is fully correct (don't assume)
+Check the document root and listen directive in the config:
+
+bash
+sudo grep -E "^\s*(Listen|DocumentRoot)" /etc/httpd/conf/httpd.conf
+You want to see:
+
+text
+Listen 5001
+DocumentRoot "/var/www/html"
+If DocumentRoot is anything else (e.g. /var/www), edit the file and fix it, then:
+
+bash
+sudo apachectl configtest
+sudo systemctl restart httpd
+Also confirm something is actually served from that root:
+
+bash
+ls -l /var/www/html
+There should be at least an index.html (or similar). If it's empty, create a quick test page:
+
+bash
+echo "Hello from $(hostname)" | sudo tee /var/www/html/index.html
+2. Confirm the port is actually bound
+bash
+sudo ss -lntp | grep 5001
+You should see httpd listening on *:5001 or 0.0.0.0:5001. If something else is on 5001, that's your conflict (the common lab culprit is sendmail — stop and disable it).
+
+3. Check the firewall (do NOT stop it)
+bash
+sudo iptables -L INPUT -n --line-numbers
+If there's a REJECT/DROP rule above any allow for 5001, insert an ACCEPT at the top:
+
+bash
+sudo iptables -I INPUT 1 -p tcp --dport 5001 -j ACCEPT
+Re-check with sudo iptables -L INPUT -n to confirm the ACCEPT rule is first. (If the box uses firewalld instead, use sudo firewall-cmd --add-port=5001/tcp --permanent && sudo firewall-cmd --reload.)
+
+4. Repeat on stapp02 and stapp03
+SSH into each and run the same checks. On any server where systemctl status httpd shows inactive (dead), that's your faulty server — start/enable it, then repeat steps 1–3:
+
+bash
+sudo systemctl start httpd
+sudo systemctl enable httpd
+sudo systemctl status httpd
+5. Final verification from the jump host
+From the jump host (not the app servers):
+
+bash
+curl http://stapp01:5001/
+curl http://stapp02:5001/
+curl http://stapp03:5001/
+Each should return the static page (e.g. "Hello from stapp01"). If one fails:
+
+Connection refused → service not listening on 5001 on that host (recheck ss -lntp and Listen).
+
+Connection timed out → firewall blocking (recheck iptables/firewalld rule ordering).
+
+403/404 → docroot wrong or no index file (recheck DocumentRoot and /var/www/html contents).
+
+Once all three curl commands return content, the task is complete. stapp01 looks good from the status output you pasted — just verify the docroot and firewall, then move on to stapp02 and stapp03.
+The configtest output tells you exactly what's broken on stapp03: line 34 of httpd.conf has an invalid ServerRoot. That's why the service won't start — it's a config error, not a service/permission issue. Fix that first, and note you can't type config directives into bash (that's why you got DocumentRoot: command not found — those lines only belong inside the config file).
+
+1. Look at the broken line
+bash
+sudo sed -n '30,40p' /etc/httpd/conf/httpd.conf
+You're looking for the ServerRoot line. On RHEL/Rocky/Alma it must be:
+
+apache
+ServerRoot "/etc/httpd"
+If it reads something like ServerRoot /etc/httpd/conf or /usr/local/apache2 or has a typo/quote mismatch, that's the fault. Fix it with vi/nano:
+
+bash
+sudo vi /etc/httpd/conf/httpd.conf
+Change line 34 to exactly:
+
+apache
+ServerRoot "/etc/httpd"
+Save and exit (:wq in vi).
+
+2. Also verify the other required directives in that same file
+While you're in there, confirm these two — the task requires them:
+
+apache
+Listen 5001
+DocumentRoot "/var/www/html"
+If Listen says 80 or DocumentRoot points anywhere other than /var/www/html, correct them now. (Don't type these into the shell — only inside the file.)
+
+3. Re-run configtest
+bash
+sudo apachectl configtest
+You want Syntax OK. If it reports another line number, inspect and fix that line the same way — fix errors one at a time until you get Syntax OK.
+
+4. Watch for the classic port conflict
+Even with a clean config, the start can still fail if something else holds 5001. This is very common in these labs (sendmail is the usual culprit):
+
+bash
+sudo ss -lntp | grep 5001
+If a non-httpd process is listening there, stop and disable it:
+
+bash
+sudo systemctl stop sendmail
+sudo systemctl disable sendmail
+Then start Apache:
+
+bash
+sudo systemctl start httpd
+sudo systemctl status httpd
+5. If it still fails, read the real error
+bash
+sudo journalctl -xeu httpd.service --no-pager | tail -40
+That shows the actual reason (e.g. Address already in use, missing module, bad directive). Paste that output if you're stuck and I'll point at the fix.
+
+6. Check the firewall (do NOT stop it)
+bash
+sudo iptables -L INPUT -n --line-numbers
+If a REJECT/DROP sits above any allow for 5001, insert an ACCEPT at the top:
+
+bash
+sudo iptables -I INPUT 1 -p tcp --dport 5001 -j ACCEPT
+7. Verify from the jump host
+Once stapp03 is active (running) and listening on 5001:
+
+bash
+curl http://stapp03:5001/
+If it returns content, stapp03 is fixed. Then confirm stapp01 and stapp02 also respond to curl from the jump host — all three must be reachable to finish the task.
+
+Bottom line: your blocker is the bad ServerRoot on line 34 — fix that in the file (not in the shell), rerun apachectl configtest until it says Syntax OK, then start the service and check for a port conflict if it still refuses.
+Your ServerRoot line looks correct to the eye — so the "must be a valid directory" error almost certainly comes from an invisible character in that line (trailing \r from CRLF line endings, a non-ASCII "smart" quote, or a trailing space inside the quotes), or from /etc/httpd not actually being a directory. Let's pin it down.
+
+1. Re-run configtest first
+You edited the file with vi/nano before that failed run — confirm the current state:
+
+bash
+sudo apachectl configtest
+If it now says Syntax OK, skip to step 4. If it still fails on line 34, continue.
+
+2. Reveal invisible characters on line 34
+bash
+sudo sed -n '34p' /etc/httpd/conf/httpd.conf | cat -A
+sudo sed -n '34p' /etc/httpd/conf/httpd.conf | od -c
+What to look for:
+
+^M$ at the end → CRLF line endings. The value Apache sees is /etc/httpd\r, which is not a directory → exactly your error.
+
+M-bM-^@M-^\ / M-bM-^@M-^] (or 342 200 234 / 342 200 235 in od -c) → curly quotes instead of ASCII ". Same effect: the path includes stray bytes.
+
+A space before the closing quote ("/etc/httpd ") → path has a trailing space → invalid directory.
+
+Also confirm the directory really exists and is a directory:
+
+bash
+ls -ld /etc/httpd
+3. Fix based on what you find
+If CRLF (most likely if the whole file was converted): strip \r from the entire file at once, since every line will be affected:
+
+bash
+sudo sed -i 's/\r$//' /etc/httpd/conf/httpd.conf
+(or sudo dos2unix /etc/httpd/conf/httpd.conf if available)
+
+If curly quotes: rewrite the line cleanly. Easiest is to delete line 34 and retype it, but a targeted fix works too:
+
+bash
+sudo sed -i '34s/.*/ServerRoot "\/etc\/httpd"/' /etc/httpd/conf/httpd.conf
+If trailing space inside quotes: same sed -i '34s/...' rewrite as above.
+
+Then re-check:
+
+bash
+sudo sed -n '34p' /etc/httpd/conf/httpd.conf | cat -A
+sudo apachectl configtest
+You want the line to end in plain $ (no ^M) and configtest to print Syntax OK.
+
+4. Verify the required directives while you're in the file
+bash
+sudo grep -nE "^\s*(Listen|DocumentRoot)" /etc/httpd/conf/httpd.conf
+Must show:
+
+text
+Listen 5001
+DocumentRoot "/var/www/html"
+Fix if not, then sudo apachectl configtest again until Syntax OK.
+
+5. Check for the port conflict, then start
+bash
+sudo ss -lntp | grep 5001
+If a non-httpd process (usually sendmail) holds 5001:
+
+bash
+sudo systemctl stop sendmail
+sudo systemctl disable sendmail
+Then:
+
+bash
+sudo systemctl start httpd
+sudo systemctl status httpd
+If it still fails, get the real reason:
+
+bash
+sudo journalctl -xeu httpd.service --no-pager | tail -40
+6. Firewall — do not stop it
+bash
+sudo iptables -L INPUT -n --line-numbers
+If a REJECT/DROP is above any allow for 5001:
+
+bash
+sudo iptables -I INPUT 1 -p tcp --dport 5001 -j ACCEPT
+7. Verify from the jump host
+bash
+curl http://stapp03:5001/
+curl http://stapp01:5001/
+curl http://stapp02:5001/
+All three must return the static page. If stapp03 works but another doesn't, repeat steps 4–6 on that host.
+
+Start with step 1 and the cat -A / od -c in step 2 — that output will tell you definitively whether it's a hidden CR, curly quotes, or a missing directory, and I can point you at the exact fix from there.
+Found it — line 124 has a stray semicolon inside the quotes: the value Apache is reading is /var/www/html; (with a trailing ;), which obviously isn't a directory. That's a classic copy-paste artifact from a shell command (e.g. systemctl restart httpd; style). Remove just the semicolon.
+
+1. Inspect line 124 to confirm exactly what's there
+bash
+sudo sed -n '124p' /etc/httpd/conf/httpd.conf | cat -A
+You should see something like:
+
+text
+DocumentRoot "/var/www/html;"$
+(The $ is just the end-of-line marker from cat -A — ignore it. The problem is the ; before the closing quote.)
+
+2. Fix it — remove the semicolon
+bash
+sudo sed -i '124s|/var/www/html;|/var/www/html|' /etc/httpd/conf/httpd.conf
+Verify:
+
+bash
+sudo sed -n '124p' /etc/httpd/conf/httpd.conf
+Must read exactly:
+
+apache
+DocumentRoot "/var/www/html"
+3. Re-run configtest — and fix anything else it flags
+bash
+sudo apachectl configtest
+Apache reports one syntax error at a time, so keep going until you see Syntax OK. Common next candidates on these lab boxes:
+
+<Directory> block that doesn't match the docroot, or missing Require all granted. It should look like:
+
+apache
+<Directory "/var/www/html">
+    AllowOverride None
+    Require all granted
+</Directory>
+Listen not set to 5001 — check with:
+
+bash
+sudo grep -nE "^\s*Listen" /etc/httpd/conf/httpd.conf
+4. Once configtest says Syntax OK, check for a port conflict before starting
+bash
+sudo ss -lntp | grep 5001
+If a non-httpd process (usually sendmail) holds 5001:
+
+bash
+sudo systemctl stop sendmail
+sudo systemctl disable sendmail
+5. Start and enable Apache
+bash
+sudo systemctl start httpd
+sudo systemctl enable httpd
+sudo systemctl status httpd
+Confirm it's listening on 5001:
+
+bash
+sudo ss -lntp | grep 5001
+6. Firewall — do not stop it, just allow the port
+bash
+sudo iptables -L INPUT -n --line-numbers
+If a REJECT/DROP sits above any allow for 5001:
+
+bash
+sudo iptables -I INPUT 1 -p tcp --dport 5001 -j ACCEPT
+7. Make sure there's actually a page to serve
+bash
+ls -l /var/www/html
+If empty, drop a test page:
+
+bash
+echo "Hello from $(hostname)" | sudo tee /var/www/html/index.html
+8. Verify from the jump host
+bash
+curl http://stapp03:5001/
+curl http://stapp01:5001/
+curl http://stapp02:5001/
+All three must return content. stapp03 should be fixed by the semicolon removal — just work through apachectl configtest until Syntax OK, then start, allow port 5001 in iptables, and curl from the jump host.
+Syntax OK is what you want — the AH00558 line is just a warning, not an error, and it won't stop Apache from starting. (Optionally you can silence it by adding ServerName localhost:5001 near the top of httpd.conf, but it's not required for the task.)
+
+Now finish the job on stapp03:
+
+1. Check for the port conflict before starting
+bash
+sudo ss -lntp | grep 5001
+If a non-httpd process (usually sendmail) holds 5001:
+
+bash
+sudo systemctl stop sendmail
+sudo systemctl disable sendmail
+2. Start and enable Apache
+bash
+sudo systemctl start httpd
+sudo systemctl enable httpd
+sudo systemctl status httpd
+Confirm it's bound to 5001:
+
+bash
+sudo ss -lntp | grep 5001
+You want httpd on *:5001.
+
+3. Confirm the docroot has a page
+bash
+ls -l /var/www/html
+If it's empty:
+
+bash
+echo "Hello from $(hostname)" | sudo tee /var/www/html/index.html
+4. Firewall — allow 5001, don't stop the firewall
+bash
+sudo iptables -L INPUT -n --line-numbers
+If a REJECT/DROP sits above any allow for 5001:
+
+bash
+sudo iptables -I INPUT 1 -p tcp --dport 5001 -j ACCEPT
+5. Verify from the jump host
+bash
+curl http://stapp03:5001/
+curl http://stapp01:5001/
+curl http://stapp02:5001/
+All three must return content. If stapp03 comes back but one of the others doesn't, repeat the same configtest → start → iptables checks on that host.
+
+In short: ignore the AH00558 warning, make sure nothing else is on 5001, systemctl start httpd, allow 5001 in iptables if needed, and curl from the jump host. Once all three curl commands return a page, you're done.
+All three servers are responding on port 5001 with your static pages — the task is complete. ✅
+
+What was fixed
+Server	Problem	Fix
+stapp03	Service down; config errors — invalid ServerRoot (line 34) and DocumentRoot "/var/www/html;" with a stray semicolon (line 124)	Corrected both directives, apachectl configtest → Syntax OK, started/enabled httpd
+stapp01	Service down (stopped)	Started and enabled httpd
+stapp02	Service down (stopped)	Started and enabled httpd
+All	Firewall had to permit 5001 without being stopped	Inserted ACCEPT rule for tcp/5001 at the top of INPUT (iptables left running)
+Final state confirmed
+Apache active (running) and enabled on stapp01, stapp02, stapp03
+
+Listening on port 5001 on all three
+
+DocumentRoot = /var/www/html on all three
+
+Firewall still running, with 5001 allowed
+
+From the jump host:
+
+text
+curl http://stapp01:5001/ → Hello from stapp01
+curl http://stapp02:5001/ → Hello from stapp02
+curl http://stapp03:5001/ → Hello from stapp03
+One small note: the AH00558 "Could not reliably determine the server's fully qualified domain name" message you saw on stapp03 is a harmless warning, not an error — it didn't block startup and isn't part of the task requirements. If you ever want to silence it, add ServerName localhost:5001 near the top of /etc/httpd/conf/httpd.conf, but there's no need to touch it now.
+
+Nothing further is required — the faulty server was identified and fixed, and Apache is up, correctly configured, and reachable on all Nautilus Application Servers.
+
