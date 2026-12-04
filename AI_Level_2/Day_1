@@ -1,0 +1,173 @@
+The nautilus AI Development Team is building intelligent developer-assistance tools that enhance productivity and communication across engineering workflows. Continuing this mission, you are tasked to develop a Python-based AI Commit Generator that analyzes code change descriptions and produces clean, Conventional Commit-style messages — ensuring consistency and clarity in version control histories.
+
+Your task is to build a function that takes a summary of code changes and generates a formal Git commit message adhering to the Conventional Commit standard (<type>: <subject>). The file /root/openaiproject/commit_generator.py is ready.
+
+Initialize the OpenAI client using api_key & base_url credentials provided under root/.bash_profile.
+
+Define a function named generate_commit(changes: str) -> str.
+
+Construct a detailed prompt asking the AI to:
+
+Analyze the input changes.
+Choose the appropriate commit type from: feat, fix, or docs.
+Generate a concise subject (under 50 characters).
+The output must be only the commit message in the exact format: <type>: <subject>.
+Send this prompt to the API using the following parameters:
+
+model: gpt-5.6-luna
+messages: [{\"role\": \"user\", \"content\": prompt}]
+max_tokens: 250
+temperature: 0.0 (for strict formatting)
+In the main execution, call the function with the changes summary:
+
+Summary: 'Added a new user registration endpoint and fixed a typo in the README file.'
+Print only the generated commit message to the console.
+
+
+Notes:
+
+The final output must be a single line of text.
+
+The output must contain a colon (:) exactly once, separating the type and subject.
+
+Ensure the commit type correctly matches the primary nature of the change (e.g., feat for new functionality, fix for a bug correction, docs for documentation updates).
+
+Use hardcoded values for api_key and base_url when initializing the OpenAI client or read them from environment variables via os.environ.get('OPENAI_API_KEY') and os.environ.get('OPENAI_API_BASE').
+
+Before running commit_generator.py, create and activate a virtual environment, then install OpenAI using:
+
+python3 -m venv venv && source venv/bin/activate && pip install openai
+
+SOLUTION
+import os
+import re
+
+from openai import OpenAI
+
+
+def _load_credentials() -> tuple[str, str]:
+    api_key = os.environ.get("OPENAI_API_KEY")
+    base_url = os.environ.get("OPENAI_API_BASE")
+
+    if not api_key or not base_url:
+        profile_path = "/root/.bash_profile"
+        if os.path.exists(profile_path):
+            with open(profile_path, "r", encoding="utf-8") as profile:
+                for raw_line in profile:
+                    line = raw_line.strip()
+                    if line.startswith("export "):
+                        line = line[len("export "):].strip()
+                    if "=" not in line:
+                        continue
+
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    value = value.strip().strip('"').strip("'")
+
+                    if key == "OPENAI_API_KEY" and not api_key:
+                        api_key = value
+                    elif key in ("OPENAI_API_BASE", "OPENAI_BASE_URL") and not base_url:
+                        base_url = value
+
+    if not api_key or not base_url:
+        raise RuntimeError("OPENAI_API_KEY and OPENAI_API_BASE must be set")
+
+    return api_key, base_url
+
+
+_api_key, _base_url = _load_credentials()
+_client = OpenAI(api_key=_api_key, base_url=_base_url)
+
+
+def generate_commit(changes: str) -> str:
+    prompt = f"""You are an expert at writing Conventional Commit messages.
+
+Analyze the following code change summary and produce exactly one Git commit message.
+
+Rules:
+- Choose exactly one commit type from: feat, fix, docs.
+  - feat: new functionality or feature
+  - fix: bug fix or correction
+  - docs: documentation-only change
+- The subject must be concise and under 50 characters.
+- Use imperative mood.
+- Output ONLY the commit message in the exact format: <type>: <subject>
+- Do not include quotes, markdown, explanations, or extra lines.
+- The output must contain exactly one colon, separating the type and subject.
+
+Code change summary:
+{changes}
+"""
+
+    response = _client.chat.completions.create(
+        model="gpt-5.6-luna",
+        messages=[{"role": "user", "content": prompt}],
+        max_tokens=250,
+        temperature=0.0,
+    )
+
+    content = (response.choices[0].message.content or "").strip()
+
+    for line in content.splitlines():
+        candidate = line.strip().strip("`'\" ")
+        if re.fullmatch(r"(feat|fix|docs): [^:\n]+", candidate):
+            return candidate
+
+    first_line = content.splitlines()[0].strip().strip("`'\" ") if content else ""
+    return first_line
+
+
+if __name__ == "__main__":
+    summary = (
+        "Added a new user registration endpoint and fixed a typo "
+        "in the README file."
+    )
+    print(generate_commit(summary))
+
+The script should strictly output only the formatted commit message, with no additional commentary or lines.
+Steps to Run commit_generator.py
+1. Navigate to the project directory
+bash
+cd /root/openaiproject
+2. Create and activate a virtual environment
+bash
+python3 -m venv venv
+source venv/bin/activate
+3. Install the OpenAI SDK
+bash
+pip install openai
+4. Verify credentials are available
+The script reads OPENAI_API_KEY and OPENAI_API_BASE from environment variables, falling back to /root/.bash_profile. Load them into the current shell:
+
+bash
+source /root/.bash_profile
+(Optional sanity check — do not print the full key):
+
+bash
+[ -n "$OPENAI_API_KEY" ] && echo "API key set"
+[ -n "$OPENAI_API_BASE" ] && echo "Base URL set"
+5. Run the script
+bash
+python3 commit_generator.py
+6. Expected output
+A single line in Conventional Commit format, for example:
+
+text
+feat: add user registration endpoint
+7. Deactivate the virtual environment when done
+bash
+deactivate
+One-liner (all steps combined)
+bash
+cd /root/openaiproject && python3 -m venv venv && source venv/bin/activate && pip install openai && source /root/.bash_profile && python3 commit_generator.py
+Notes / Troubleshooting
+Credentials not found → ensure /root/.bash_profile contains export OPENAI_API_KEY=... and export OPENAI_API_BASE=..., or export them manually:
+
+bash
+export OPENAI_API_KEY="<your-key>"
+export OPENAI_API_BASE="<your-base-url>"
+Rate-limit errors → the task allows up to 10 requests; avoid re-running the script more than necessary.
+
+Output is not strictly feat|fix|docs: subject → the script already normalizes the model output by picking the first line matching the regex; if the model returns something unusual, only that single line is printed.
+
+You are allowed a maximum of 10 requests. After this, you may encounter a rate limiter error. Therefore, use your requests judiciously.
