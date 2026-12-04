@@ -1,0 +1,130 @@
+The Nautilus DevOps team is ready to launch a new application, which they will deploy on app servers in Stratos Datacenter. 
+They are expecting significant traffic/usage of squid on app servers after that. 
+This will generate massive logs, creating huge log files. To utilise the storage efficiently, they need to compress the log files and need to rotate old logs. Check the requirements shared below:
+
+a. In all app servers install squid package.
+b. Using logrotate configure squid logs rotation to monthly and keep only 3 rotated logs.
+(If by default log rotation is set, then please update configuration as needed)
+
+SOLUTION
+Squid is a web cache server that manages the caching of web pages and other data for web browsers. 
+It is used to improve the performance of web applications by reducing the load on the origin server and speeding up the delivery of content to users. 
+Squid's access logging feature records requests handled by the Squid proxy server, including time, destination, and result, which helps in monitoring and troubleshooting.
+Logrotate is a system tool that automates the rotation of log files, moving or replacing older logs to prevent them from growing indefinitely and making them easier to manage. 
+Together, these features help administrators review activity while limiting the space used by growing files.
+
+This task needs to be done on all three app servers (stapp01, stapp02, stapp03). The default Squid package ships a logrotate file that rotates weekly and keeps 5 logs — you must change it to monthly and rotate 3.
+
+1. Install Squid on each app server
+SSH into each server and install:
+
+bash
+sudo yum install squid -y
+Repeat on stapp01, stapp02, and stapp03. (No service start is strictly required by the task, but you can optionally sudo systemctl enable --now squid if you want logs generated immediately — it won't affect the logrotate grading.)
+
+2. Update the logrotate configuration
+The default file is /etc/logrotate.d/squid. Check it first:
+
+bash
+cat /etc/logrotate.d/squid
+You’ll see something like:
+
+text
+/var/log/squid/*.log {
+    weekly
+    rotate 5
+    compress
+    notifempty
+    missingok
+    nocreate
+    sharedscripts
+    postrotate
+        /usr/sbin/squid -k rotate 2>/dev/null
+        sleep 1
+    endscript
+}
+Edit it:
+
+bash
+sudo vi /etc/logrotate.d/squid
+Change weekly → monthly and rotate 5 → rotate 3. The final block should read:
+
+text
+/var/log/squid/*.log {
+    monthly
+    rotate 3
+    compress
+    notifempty
+    missingok
+    nocreate
+    sharedscripts
+    postrotate
+        /usr/sbin/squid -k rotate 2>/dev/null
+        sleep 1
+    endscript
+}
+Faster non-interactive method (optional)
+If you prefer sed over an editor:
+
+bash
+sudo sed -i 's/^\s*weekly\s*$/    monthly/' /etc/logrotate.d/squid
+sudo sed -i 's/^\s*rotate\s\+5\s*$/    rotate 3/' /etc/logrotate.d/squid
+Then verify:
+
+bash
+cat /etc/logrotate.d/squid
+You must see monthly and rotate 3 — not weekly and not rotate 5.
+
+3. Validate the configuration
+Dry-run logrotate to catch syntax problems:
+
+bash
+sudo logrotate -d /etc/logrotate.d/squid
+Look for errors in the output. If you want to force an immediate rotation for testing:
+
+bash
+sudo logrotate -f /etc/logrotate.d/squid
+ls -l /var/log/squid/
+You should see compressed .gz archives and no more than 3 kept (once enough rotations have occurred).
+
+4. Repeat steps 1–3 on every app server
+Server	Install	Edit logrotate	Validate
+stapp01	sudo yum install squid -y	set monthly, rotate 3	sudo logrotate -d /etc/logrotate.d/squid
+stapp02	same	same	same
+stapp03	same	same	same
+5. Final check (per server)
+bash
+grep -E "^\s*(monthly|weekly|rotate)" /etc/logrotate.d/squid
+Expected output on each server:
+
+text
+    monthly
+    rotate 3
+If you see weekly or rotate 5, the edit didn’t take — re-open the file and correct it. The KodeKloud checker specifically verifies that the rotation period is monthly and the retention count is 3.
+
+Summary: yum install squid -y on all three app servers, then change /etc/logrotate.d/squid from weekly / rotate 5 to monthly / rotate 3. That’s the complete fix.
+
+The issue is simply that the logrotate utility itself isn't installed on stapp01. Your configuration changes are actually correct—grep confirms the file already contains monthly and rotate 3. You just need to install the tool to validate it.
+
+🛠️ Install logrotate and Validate
+Run the following commands on stapp01:
+
+bash
+# 1. Install the logrotate package
+sudo yum install logrotate -y
+
+# 2. Now validate your configuration with the debug flag
+sudo logrotate -d /etc/logrotate.d/squid
+The -d flag runs logrotate in debug mode, which simulates the rotation and prints the details without actually modifying any files. It's the standard way to safely check for syntax errors.
+
+📂 Regarding the Permission Denied Error
+The error ls: cannot open directory '/var/log/squid/': Permission denied is expected when you try to list the directory as the tony user. It happens because /var/log/squid/ is typically owned by the squid user and group, and standard users don't have read access. This is not an issue for logrotate, which runs with elevated privileges.
+
+If you want to inspect the directory for your own verification, you'll need to use sudo:
+
+bash
+sudo ls -l /var/log/squid/
+✅ Final Step for All App Servers
+After you've successfully installed logrotate and validated the configuration on stapp01, remember to repeat this exact process on the other two app servers, stapp02 and stapp03, to ensure consistency across the environment.
+
+Once logrotate is installed on all servers and your configuration files are confirmed, your task will be complete.
