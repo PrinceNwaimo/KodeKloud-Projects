@@ -10,4 +10,3 @@ You're welcome to explore the approaches I've taken — but I highly encourage y
 - [Marwan Ayman](https://github.com/maroayman)
 - [MOHD ISHAQ KHAN](https://github.com/mohdishaqkhan)
 - [Prince Nwaimo](https://github.com/PrinceNwaimo)
-- Prince Nwaimo (https://github.com/PrinceNwaimo)
