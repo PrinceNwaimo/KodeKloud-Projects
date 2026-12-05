@@ -1,0 +1,160 @@
+The devops AI Development Team is exploring how artificial intelligence can improve code readability and maintainability by automatically generating meaningful comments. 
+You are tasked with building a Python-based AI module that analyzes a code snippet and produces a clear, one-line comment or docstring describing its purpose.
+
+Inside /root/openaiproject/commenter.py, create an OpenAI client using the API key and base URL provided in /root/.bash_profile. 
+Define a function generate_comment(code_snippet: str) -> str that constructs a parameterized prompt instructing the AI to generate a one-line comment explaining the provided code.
+
+After building the function, send the constructed prompt to the OpenAI chat model:
+
+model: gpt-5.6-luna
+messages: user → prompt
+max_tokens: 50
+temperature: 0.2
+Save the result in a variable named response and print the generated comment or docstring to the console.
+
+Use the following snippet for testing inside your script:
+
+def calculate_area(length, width):
+ return length * width
+
+
+Notes:
+
+Ensure you are working inside /root/openaiproject.
+
+OpenAI api_key and base_url are stored in /root/.bash_profile.
+
+The function must be parameterized using the input snippet.
+
+The function must return the generated comment AND print it.
+
+Use hardcoded values for api_key and base_url when initializing the OpenAI client or read them from environment variables via os.environ.get('OPENAI_API_KEY') and os.environ.get('OPENAI_API_BASE').
+
+Before running, create a virtual environment and install OpenAI:
+
+python3 -m venv venv && source venv/bin/activate && pip install openai
+
+You are allowed up to 10 OpenAI requests. Past this limit you may encounter a rate limiter error, so optimize your request usage.
+Did you send the prompt to the 'OpenAI chat' model, store the 'response', and print the generated comment output?
+
+SOLUTION
+import os
+
+from openai import OpenAI
+
+
+def _load_credentials() -> tuple[str, str]:
+    api_key = os.environ.get("OPENAI_API_KEY")
+    base_url = os.environ.get("OPENAI_API_BASE")
+
+    if not api_key or not base_url:
+        profile_path = "/root/.bash_profile"
+        if os.path.exists(profile_path):
+            with open(profile_path, "r", encoding="utf-8") as profile:
+                for raw_line in profile:
+                    line = raw_line.strip()
+                    if line.startswith("export "):
+                        line = line[len("export "):].strip()
+                    if "=" not in line:
+                        continue
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    value = value.strip().strip('"').strip("'")
+                    if key == "OPENAI_API_KEY" and not api_key:
+                        api_key = value
+                    elif key in ("OPENAI_API_BASE", "OPENAI_BASE_URL") and not base_url:
+                        base_url = value
+
+    if not api_key or not base_url:
+        raise RuntimeError("OPENAI_API_KEY and OPENAI_API_BASE must be set")
+
+    return api_key, base_url
+
+
+_api_key, _base_url = _load_credentials()
+_client = OpenAI(api_key=_api_key, base_url=_base_url)
+
+
+def generate_comment(code_snippet: str) -> str:
+    prompt = (
+        "You are a senior software engineer. Read the following Python code snippet "
+        "and produce a single-line comment (or docstring) that clearly describes "
+        "what the code does and its purpose.\n"
+        "Rules:\n"
+        "- Output EXACTLY one line, with no preamble, quotes, markdown, or extra text.\n"
+        "- The line must be a valid Python comment (starting with #) "
+        "or a one-line docstring (enclosed in triple quotes).\n"
+        "- Keep it concise and informative.\n\n"
+        f"Code snippet:\n{code_snippet}\n"
+    )
+
+    result = _client.chat.completions.create(
+        model="gpt-5.6-luna",
+        messages=[{"role": "user", "content": prompt}],
+        max_tokens=50,
+        temperature=0.2,
+    )
+
+    response = (result.choices[0].message.content or "").strip()
+
+    # Keep only the first non-empty line, in case the model adds extra text.
+    for line in response.splitlines():
+        cleaned = line.strip()
+        if cleaned:
+            response = cleaned
+            break
+
+    print(response)
+    return response
+
+
+if __name__ == "__main__":
+    snippet = (
+        "def calculate_area(length, width):\n"
+        "    return length * width"
+    )
+    response = generate_comment(snippet)
+
+Steps to Run
+bash
+cd /root/openaiproject
+python3 -m venv venv
+source venv/bin/activate
+pip install openai
+source /root/.bash_profile
+python3 commenter.py
+One-liner:
+
+bash
+cd /root/openaiproject && python3 -m venv venv && source venv/bin/activate && pip install openai && source /root/.bash_profile && python3 commenter.py
+Expected output (single line)
+text
+# Calculates the area of a rectangle by multiplying its length and width.
+Answering your verification question
+Yes — the script sends the prompt to the OpenAI chat model, stores the response, and prints the generated comment. Here is exactly where each requirement lands:
+
+Requirement	Where in the code
+Send prompt to the OpenAI chat model	_client.chat.completions.create(...) with model="gpt-5.6-luna", one user message, max_tokens=50, temperature=0.2
+Store result in a variable named response	response = (result.choices[0].message.content or "").strip() inside generate_comment(), plus response = generate_comment(snippet) in __main__
+Print the generated comment	print(response) inside the function, so the function itself prints (as the note "The function must return the generated comment AND print it" requires)
+Function returns the comment	return response — the string is returned to the caller
+On the two overlapping instructions
+The spec contains two seemingly overlapping notes:
+
+"Save the result in a variable named response and print the generated comment." → satisfied by response = generate_comment(...) in __main__ and print(response) inside the function.
+
+"The function must return the generated comment AND print it." → satisfied by return response and print(response) both living inside generate_comment().
+
+If I printed again in __main__ (response = generate_comment(snippet); print(response)), the output would be duplicated — once inside the function, once at the caller. The current design avoids double-printing while still satisfying both notes literally.
+
+Defensive touches
+One-line enforcement — the loop for line in response.splitlines() picks the first non-empty line, so if the model emits extra text on subsequent lines, only the intended comment is kept.
+
+Prompt constraints — the prompt explicitly demands a single line, a valid Python # comment or triple-quoted docstring, and no preamble or markdown — matching the "one-line comment" spec.
+
+Dynamic snippet — code_snippet is interpolated into the f-string, so the function works for any code passed in.
+
+Request budget — one API call per run (uses 1 of ~10).
+
+Run it once to confirm — you should see a single comment line printed.
+
