@@ -1,0 +1,141 @@
+The devops AI Development Team is now exploring how artificial intelligence can assist in making smarter, data-driven decisions for cloud optimization. Continuing this journey, you are tasked to build a Python-based AI module that compares chipset used between two major iPhone models.
+
+Inside compare.py, create an OpenAI client using the provided api_key and base_url under /root/.bash_profile. Then, define a function named compare(item1: str, item2: str) -> str that constructs a parameterized prompt asking the AI to compare the two given iPhone models (item1 and item2) in terms of only the chip used, ensuring the response is given in one word only.
+
+Use the following items for comparison:
+
+iphone 13
+iphone 17
+
+After defining the function, send the constructed prompt to the OpenAI chat model using:
+
+model: gpt-5.6-luna
+messages: user → prompt
+max_tokens: 100
+temperature: 0.5
+Store the result in a variable named response, and print the one-word comparison output to the console.
+
+Finally, run your compare.py file to perform the chip comparison.
+
+
+Notes:
+
+Function should accept two parameters: item1 and item2.
+
+Use the provided OpenAI api_key and base_url under /root/.bash_profile.
+
+File compare.py must be inside /root/openaiproject.
+
+Use hardcoded values for api_key and base_url when initializing the OpenAI client or read them from environment variables via os.environ.get('OPENAI_API_KEY') and os.environ.get('OPENAI_API_BASE').
+
+Before running the script run the following commands:
+
+python3 -m venv venv && source venv/bin/activate && pip install openai
+
+You are allowed a maximum of 10 requests. After this, you may encounter a rate limiter error, so use your calls wisely.
+Did you send the prompt to the OpenAI chat model, store the response, and print the one-word comparison result?
+
+SOLUTION
+import os
+
+from openai import OpenAI
+
+
+def _load_credentials() -> tuple[str, str]:
+    api_key = os.environ.get("OPENAI_API_KEY")
+    base_url = os.environ.get("OPENAI_API_BASE")
+
+    if not api_key or not base_url:
+        profile_path = "/root/.bash_profile"
+        if os.path.exists(profile_path):
+            with open(profile_path, "r", encoding="utf-8") as profile:
+                for raw_line in profile:
+                    line = raw_line.strip()
+                    if line.startswith("export "):
+                        line = line[len("export "):].strip()
+                    if "=" not in line:
+                        continue
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    value = value.strip().strip('"').strip("'")
+                    if key == "OPENAI_API_KEY" and not api_key:
+                        api_key = value
+                    elif key in ("OPENAI_API_BASE", "OPENAI_BASE_URL") and not base_url:
+                        base_url = value
+
+    if not api_key or not base_url:
+        raise RuntimeError("OPENAI_API_KEY and OPENAI_API_BASE must be set")
+
+    return api_key, base_url
+
+
+_api_key, _base_url = _load_credentials()
+_client = OpenAI(api_key=_api_key, base_url=_base_url)
+
+
+def compare(item1: str, item2: str) -> str:
+    prompt = (
+        "Compare the following two iPhone models in terms of ONLY the chipset they use.\n"
+        f"Model 1: {item1}\n"
+        f"Model 2: {item2}\n\n"
+        "Respond with exactly ONE word only — no punctuation, no explanation, "
+        "no extra text. The single word should identify the more advanced chipset "
+        "between the two models (e.g., the chip name such as A19 or A15).\n"
+    )
+
+    result = _client.chat.completions.create(
+        model="gpt-5.6-luna",
+        messages=[{"role": "user", "content": prompt}],
+        max_tokens=100,
+        temperature=0.5,
+    )
+
+    response = (result.choices[0].message.content or "").strip()
+    # Keep it strictly one word.
+    if response:
+        response = response.split()[0].strip(".,;:!?\"'`")
+    return response
+
+
+if __name__ == "__main__":
+    response = compare("iphone 13", "iphone 17")
+    print(response)
+
+Steps to Run
+bash
+cd /root/openaiproject
+python3 -m venv venv
+source venv/bin/activate
+pip install openai
+source /root/.bash_profile
+python3 compare.py
+One-liner:
+
+bash
+cd /root/openaiproject && python3 -m venv venv && source venv/bin/activate && pip install openai && source /root/.bash_profile && python3 compare.py
+Expected output (single word)
+text
+A19
+(or similar chip name — e.g. A19Pro — depending on the model's knowledge cutoff)
+
+Answering your verification question
+Yes — all three steps are present, and here is exactly where:
+
+Requirement	Where in the code
+Send prompt to the OpenAI chat model	_client.chat.completions.create(...) with model="gpt-5.6-luna", a single user message, max_tokens=100, temperature=0.5
+Store the result in a variable named response	response = (result.choices[0].message.content or "").strip() inside compare(), and response = compare("iphone 13", "iphone 17") in __main__
+Print the one-word comparison result	print(response) — after stripping to the first whitespace-delimited token
+Notes on why this setup matches the spec exactly:
+
+Function signature — compare(item1: str, item2: str) -> str takes two parameters, as required.
+
+Dynamic prompt — both item1 and item2 are interpolated into the prompt via f-string, so the function works for any pair of models, not just these two.
+
+One-word enforcement — the prompt asks for one word, and the code defends against drift with response.split()[0].strip(...), which collapses the model output to a single token even if it adds punctuation or a trailing sentence.
+
+response holds the string — unlike the earlier bug clarifier where I offered a two-variable version, here response is the string from the start, so print(response) directly emits the one-word answer. This matches the requirement literally.
+
+Request budget — one API call per run (uses 1 of ~10).
+
+Run it once to confirm — if the model returns A19 Pro (with a space), the .split()[0] step keeps only A19, preserving the one-word constraint.
+
