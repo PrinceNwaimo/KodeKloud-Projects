@@ -1,0 +1,175 @@
+We are working on an application that will be deployed on multiple containers within a pod on Kubernetes cluster. 
+There is a requirement to share a volume among the containers to save some temporary data. The Nautilus DevOps team is developing a similar template to replicate the scenario. 
+Below you can find more details about it.
+
+Create a pod named volume-share-xfusion.
+For the first container, use image fedora with latest tag only and remember to mention the tag i.e fedora:latest, container should be named as volume-container-xfusion-1, and run a sleep command for it so that it remains in running state. Volume volume-share should be mounted at path /tmp/news.
+For the second container, use image fedora with the latest tag only and remember to mention the tag i.e fedora:latest, container should be named as volume-container-xfusion-2, and again run a sleep command for it so that it remains in running state. Volume volume-share should be mounted at path /tmp/demo.
+Volume name should be volume-share of type emptyDir.
+
+After creating the pod, exec into the first container i.e volume-container-xfusion-1, and just for testing create a file news.txt with the content 
+Welcome to xFusionCorp Industries under the mounted path of first container i.e /tmp/news.
+
+The file news.txt should be present under the mounted path /tmp/demo on the second container volume-container-xfusion-2 as well, since they are using a shared volume.
+
+Note: The kubectl utility on the jump-host has been configured to work with the Kubernetes cluster.
+
+SOLUTION
+Create the pod with a shared emptyDir volume:
+
+yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: volume-share-xfusion
+spec:
+  containers:
+    - name: volume-container-xfusion-1
+      image: fedora:latest
+      command: ["/bin/sh", "-c", "sleep infinity"]
+      volumeMounts:
+        - name: volume-share
+          mountPath: /tmp/news
+    - name: volume-container-xfusion-2
+      image: fedora:latest
+      command: ["/bin/sh", "-c", "sleep infinity"]
+      volumeMounts:
+        - name: volume-share
+          mountPath: /tmp/demo
+  volumes:
+    - name: volume-share
+      emptyDir: {}
+Apply it:
+
+bash
+kubectl apply -f pod.yaml
+Wait for the pod to be running:
+
+bash
+kubectl get pod volume-share-xfusion
+Create the test file in the first container:
+
+bash
+kubectl exec volume-container-xfusion-1 -n default -- sh -c 'echo "Welcome to xFusionCorp Industries" > /tmp/news/news.txt'
+Verify the file is visible from the second container:
+
+bash
+kubectl exec volume-container-xfusion-2 -n default -- cat /tmp/demo/news.txt
+Expected output:
+
+text
+Welcome to xFusionCorp Industries
+STEPS to create the pod
+User wants explicit steps to create the pod. Provide step-by-step.
+
+Steps to Create the Pod
+Step 1: Create the pod manifest file
+On the jump-host, create a YAML file (e.g., pod.yaml):
+
+bash
+vi pod.yaml
+Paste the following content:
+
+yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: volume-share-xfusion
+spec:
+  containers:
+    - name: volume-container-xfusion-1
+      image: fedora:latest
+      command: ["/bin/sh", "-c", "sleep infinity"]
+      volumeMounts:
+        - name: volume-share
+          mountPath: /tmp/news
+    - name: volume-container-xfusion-2
+      image: fedora:latest
+      command: ["/bin/sh", "-c", "sleep infinity"]
+      volumeMounts:
+        - name: volume-share
+          mountPath: /tmp/demo
+  volumes:
+    - name: volume-share
+      emptyDir: {}
+Save and exit (:wq).
+
+Step 2: Create the pod
+bash
+kubectl apply -f pod.yaml
+Step 3: Verify the pod is running
+bash
+kubectl get pod volume-share-xfusion
+Make sure the STATUS is Running and READY shows 2/2.
+
+Step 4: Exec into the first container and create the test file
+bash
+kubectl exec -it volume-container-xfusion-1 -- sh
+Inside the container, run:
+
+bash
+echo "Welcome to xFusionCorp Industries" > /tmp/news/news.txt
+Exit the container:
+
+bash
+exit
+(Or run it in one shot:)
+
+bash
+kubectl exec volume-container-xfusion-1 -- sh -c 'echo "Welcome to xFusionCorp Industries" > /tmp/news/news.txt'
+Step 5: Verify the file is present in the second container
+bash
+kubectl exec volume-container-xfusion-2 -- cat /tmp/demo/news.txt
+Expected output:
+
+text
+Welcome to xFusionCorp Industries
+Step 6 (Optional): Confirm on the node / inside both containers
+bash
+kubectl exec volume-container-xfusion-1 -- ls -l /tmp/news
+kubectl exec volume-container-xfusion-2 -- ls -l /tmp/demo
+Both should show news.txt, confirming the emptyDir volume is shared between the two containers.
+
+thor@jump-host ~$ kubectl get pod volume-share-xfusion
+NAME                   READY   STATUS    RESTARTS   AGE
+volume-share-xfusion   2/2     Running   0          17s
+thor@jump-host ~$ kubectl exec -it volume-container-xfusion-1 -- sh
+Error from server (NotFound): pods "volume-container-xfusion-1" not found
+thor@jump-host ~$ kubectl exec -it volume-container-xfusion-1 -- sh
+Error from server (NotFound): pods "volume-container-xfusion-1" not found
+thor@jump-host ~$
+The user is running kubectl exec incorrectly. The syntax for exec is kubectl exec -it <pod-name> -c <container-name> -- <command>. They're passing the container name as the pod name.
+
+The error is because kubectl exec expects the pod name, not the container name. Since your pod has two containers, you must also specify which container with the -c flag.
+
+Correct syntax
+bash
+kubectl exec -it <pod-name> -c <container-name> -- <command>
+Fix for your case
+Exec into the first container:
+
+bash
+kubectl exec -it volume-share-xfusion -c volume-container-xfusion-1 -- sh
+Inside it, create the file:
+
+bash
+echo "Welcome to xFusionCorp Industries" > /tmp/news/news.txt
+exit
+Or do it in one shot (no need to enter the shell):
+
+bash
+kubectl exec volume-share-xfusion -c volume-container-xfusion-1 -- sh -c 'echo "Welcome to xFusionCorp Industries" > /tmp/news/news.txt'
+Verify from the second container
+bash
+kubectl exec volume-share-xfusion -c volume-container-xfusion-2 -- cat /tmp/demo/news.txt
+Expected output:
+
+text
+Welcome to xFusionCorp Industries
+Quick reference
+What you typed (wrong)	What it should be
+kubectl exec -it volume-container-xfusion-1 -- sh	kubectl exec -it volume-share-xfusion -c volume-container-xfusion-1 -- sh
+volume-share-xfusion → pod name (required as the positional argument)
+
+-c volume-container-xfusion-1 → container name (required because the pod has multiple containers)
+
