@@ -1,0 +1,115 @@
+Some of the Nautilus team developers are developing a static website and they want to deploy it on Kubernetes cluster. They want it to be highly available and scalable. 
+Therefore, based on the requirements, the DevOps team has decided to create a deployment for it with multiple replicas. Below you can find more details about it:
+
+Create a deployment using nginx image with latest tag only and remember to mention the tag i.e nginx:latest. Name it as nginx-deployment. 
+The container should be named as nginx-container, also make sure replica counts are 3.
+
+Create a NodePort type service named nginx-service. The nodePort should be 30011.
+
+Note: The kubectl utility on the jump-host has been configured to work with the Kubernetes cluster.
+
+SOLUTION
+Steps to Create the Deployment and NodePort Service
+Step 1: Create the deployment manifest
+bash
+vi nginx-deployment.yaml
+Paste the following content:
+
+yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-deployment
+  namespace: default
+  labels:
+    app: nginx
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: nginx
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+        - name: nginx-container
+          image: nginx:latest
+          ports:
+            - containerPort: 80
+Save and exit (:wq).
+
+Step 2: Create the NodePort service manifest
+bash
+vi nginx-service.yaml
+Paste the following content:
+
+yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-service
+  namespace: default
+spec:
+  type: NodePort
+  selector:
+    app: nginx
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30011
+Save and exit (:wq).
+
+Step 3: Apply both manifests
+bash
+kubectl apply -f nginx-deployment.yaml
+kubectl apply -f nginx-service.yaml
+Step 4: Verify the deployment
+bash
+kubectl get deployment nginx-deployment
+Expected:
+
+text
+NAME               READY   UP-TO-DATE   AVAILABLE   AGE
+nginx-deployment   3/3     3            3           10s
+READY must show 3/3.
+
+Step 5: Verify the pods
+bash
+kubectl get pods -l app=nginx
+Expected: 3 pods in Running state.
+
+Step 6: Verify the service
+bash
+kubectl get svc nginx-service
+Expected:
+
+text
+NAME            TYPE       CLUSTER-IP      EXTERNAL-IP   PORT(S)        AGE
+nginx-service   NodePort   10.96.x.x       <none>        80:30011/TCP   5s
+The PORT(S) must show 80:30011/TCP — confirming the nodePort is 30011.
+
+Step 7: Test access via NodePort
+Get a node IP and hit the service:
+
+bash
+kubectl get nodes -o wide
+curl http://<NODE-IP>:30011
+You should receive the default nginx welcome page HTML, confirming the NodePort service routes traffic to the deployment's pods.
+
+Key configuration summary
+Resource	Setting	Value
+Deployment	Name	nginx-deployment
+Deployment	Replicas	3
+Deployment	Container name	nginx-container
+Deployment	Image	nginx:latest
+Service	Name	nginx-service
+Service	Type	NodePort
+Service	nodePort	30011
+Service	Selector	app: nginx (must match pod template labels)
+⚠️ Critical gotchas:
+
+The service selector (app: nginx) must exactly match the labels on the pod template (spec.template.metadata.labels), otherwise the service will have no endpoints and traffic won't reach the pods.
+
+If you get an error like "provided port is already allocated" for 30011, it means another service already uses that nodePort — delete/change the conflicting service first.
