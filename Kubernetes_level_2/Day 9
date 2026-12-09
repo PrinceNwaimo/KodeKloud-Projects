@@ -1,0 +1,140 @@
+The Nautilus development team has completed development of one of the node applications, which they are planning to deploy on a Kubernetes cluster. 
+They recently had a meeting with the DevOps team to share their requirements. Based on that, the DevOps team has listed out the exact requirements to deploy the app. Find below more details:
+
+Create a deployment using kodekloud/centos-ssh-enabled:node image, replica count must be 2.
+
+Create a service to expose this app, the service type must be NodePort, targetPort must be 8080 and nodePort should be 30012.
+
+Make sure all the pods are in Running state after the deployment.
+
+You can check the application by clicking on NodeApp button on top bar.
+
+You can use any labels as per your choice.
+
+Note: The kubectl utility on the jump-host has been configured to work with the Kubernetes cluster.
+
+SOLUTION
+Steps to Deploy the Node Application on Kubernetes
+Step 1: Create the Deployment + Service manifest
+bash
+vi node-app.yaml
+Paste the following content:
+
+yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: node-app-deployment
+  namespace: default
+  labels:
+    app: node-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: node-app
+  template:
+    metadata:
+      labels:
+        app: node-app
+    spec:
+      containers:
+        - name: node-app-container
+          image: kodekloud/centos-ssh-enabled:node
+          ports:
+            - containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: node-app-service
+  namespace: default
+spec:
+  type: NodePort
+  selector:
+    app: node-app
+  ports:
+    - port: 8080
+      targetPort: 8080
+      nodePort: 30012
+Save and exit (:wq).
+
+Step 2: Apply the manifest
+bash
+kubectl apply -f node-app.yaml
+Step 3: Verify the deployment
+bash
+kubectl get deployment node-app-deployment
+Expected:
+
+text
+NAME                 READY   UP-TO-DATE   AVAILABLE   AGE
+node-app-deployment  2/2     2            2           30s
+Check the pods:
+
+bash
+kubectl get pods -l app=node-app
+Expected: 2 pods in Running state:
+
+text
+NAME                                  READY   STATUS    RESTARTS   AGE
+node-app-deployment-xxxxxxxxx-xxxxx   1/1     Running   0          30s
+node-app-deployment-xxxxxxxxx-yyyyy   1/1     Running   0          30s
+Step 4: Verify the service
+bash
+kubectl get svc node-app-service
+Expected:
+
+text
+NAME              TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)          AGE
+node-app-service  NodePort   10.96.x.x      <none>        8080:30012/TCP   30s
+The PORT(S) must show 8080:30012/TCP — confirming nodePort 30012.
+
+Step 5: Confirm the Node app is reachable
+Get a node IP:
+
+bash
+kubectl get nodes -o wide
+Test from the jump-host:
+
+bash
+curl -I http://<NODE-IP>:30012
+Expected:
+
+text
+HTTP/1.1 200 OK
+...
+Or open http://<NODE-IP>:30012 in a browser — you should see the Node application page (the same one visible via the "NodeApp" button in the top bar).
+
+Step 6 (Optional): Verify endpoints are wired up
+bash
+kubectl get endpoints node-app-service
+Expected:
+
+text
+NAME              ENDPOINTS                         AGE
+node-app-service  10.244.x.x:8080,10.244.x.y:8080   30s
+You should see two pod IPs listed — confirming both replicas are registered as service endpoints.
+
+Key configuration summary
+Resource	Setting	Value
+Deployment	Name	node-app-deployment (any name)
+Deployment	Replicas	2
+Container	Name	node-app-container (any name)
+Container	Image	kodekloud/centos-ssh-enabled:node
+Container	Port	8080
+Service	Name	node-app-service (any name)
+Service	Type	NodePort
+Service	targetPort	8080
+Service	nodePort	30012
+Namespace	—	default (none specified)
+Important gotchas
+✅ The pod label app: node-app must exactly match the service selector — otherwise the service will have no endpoints and the app won't be reachable.
+
+✅ targetPort must be 8080 (the node app listens on 8080) and nodePort must be 30012 — these are hard requirements.
+
+⚠️ If nodePort 30012 is already in use, the service creation fails. Check with kubectl get svc -A | grep 30012.
+
+💡 The kodekloud/centos-ssh-enabled:node image auto-starts the node app on port 8080 via its entrypoint — no custom command is needed.
+
+💡 Wait until both pods show 1/1 Running and the app responds on :30012 before clicking Check.
