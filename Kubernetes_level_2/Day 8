@@ -1,0 +1,138 @@
+A new java-based application is ready to be deployed on a Kubernetes cluster. The development team had a meeting with the DevOps team to share the requirements and application scope. 
+The team is ready to setup an application stack for it under their existing cluster. Below you can find the details for this:
+
+Create a namespace named tomcat-namespace-nautilus.
+
+Create a deployment for tomcat app which should be named as tomcat-deployment-nautilus under the same namespace you created. 
+Replica count should be 1, the container should be named as tomcat-container-nautilus, its image should be kodekloud/centos-ssh-enabled:tomcat and its container port should be 8080.
+
+Create a service for tomcat app which should be named as tomcat-service-nautilus under the same namespace you created. Service type should be NodePort and nodePort should be 32227.
+
+Before clicking on Check button please make sure the application is up and running.
+
+You can use any labels as per your choice.
+
+Note: The kubectl utility on the jump-host has been configured to work with the Kubernetes cluster.
+
+SOLUTION
+Steps to Deploy Tomcat on Kubernetes
+Step 1: Create the namespace
+bash
+kubectl create namespace tomcat-namespace-nautilus
+Step 2: Create the Deployment + Service manifest
+bash
+vi tomcat.yaml
+Paste the following content:
+
+yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tomcat-deployment-nautilus
+  namespace: tomcat-namespace-nautilus
+  labels:
+    app: tomcat
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tomcat
+  template:
+    metadata:
+      labels:
+        app: tomcat
+    spec:
+      containers:
+        - name: tomcat-container-nautilus
+          image: kodekloud/centos-ssh-enabled:tomcat
+          ports:
+            - containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tomcat-service-nautilus
+  namespace: tomcat-namespace-nautilus
+spec:
+  type: NodePort
+  selector:
+    app: tomcat
+  ports:
+    - port: 8080
+      targetPort: 8080
+      nodePort: 32227
+Save and exit (:wq).
+
+Step 3: Apply the manifest
+bash
+kubectl apply -f tomcat.yaml
+Step 4: Verify the deployment
+bash
+kubectl get deployment -n tomcat-namespace-nautilus tomcat-deployment-nautilus
+Expected:
+
+text
+NAME                        READY   UP-TO-DATE   AVAILABLE   AGE
+tomcat-deployment-nautilus  1/1     1            1           30s
+Check the pod:
+
+bash
+kubectl get pods -n tomcat-namespace-nautilus -l app=tomcat
+Expected:
+
+text
+NAME                                         READY   STATUS    RESTARTS   AGE
+tomcat-deployment-nautilus-xxxxxxxxx-xxxxx   1/1     Running   0          30s
+Step 5: Verify the service
+bash
+kubectl get svc -n tomcat-namespace-nautilus tomcat-service-nautilus
+Expected:
+
+text
+NAME                     TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)          AGE
+tomcat-service-nautilus  NodePort   10.96.x.x      <none>        8080:32227/TCP   30s
+The PORT(S) must show 8080:32227/TCP — confirming nodePort 32227.
+
+Step 6: Confirm the Tomcat application is up and running
+Get a node IP:
+
+bash
+kubectl get nodes -o wide
+Test from the jump-host:
+
+bash
+curl -I http://<NODE-IP>:32227
+Expected:
+
+text
+HTTP/1.1 200 OK
+...
+Or open http://<NODE-IP>:32227 in a browser — you should see the Tomcat welcome page (the Apache Tomcat default page, possibly a "Congratulations" / Tomcat manager page depending on the image configuration).
+
+Step 7 (Optional): Check pod logs
+bash
+kubectl logs -n tomcat-namespace-nautilus deployment/tomcat-deployment-nautilus
+You should see Tomcat startup logs (e.g., "Server startup in xxx ms").
+
+Key configuration summary
+Resource	Setting	Value
+Namespace	Name	tomcat-namespace-nautilus
+Deployment	Name	tomcat-deployment-nautilus
+Deployment	Replicas	1
+Container	Name	tomcat-container-nautilus
+Container	Image	kodekloud/centos-ssh-enabled:tomcat
+Container	Port	8080
+Service	Name	tomcat-service-nautilus
+Service	Type	NodePort
+Service	nodePort	32227
+Service	Selector	app: tomcat (any label, must match pod template)
+Important gotchas
+✅ The pod label (app: tomcat) must exactly match the service selector, otherwise the service will have no endpoints and the app won't be reachable.
+
+✅ Use the exact image kodekloud/centos-ssh-enabled:tomcat — do not omit the tag.
+
+⚠️ If nodePort 32227 is already allocated, the service creation will fail. Check for conflicts: kubectl get svc -A | grep 32227.
+
+💡 Tomcat may take 20–60 seconds to fully start after the pod is Running. If curl returns a connection error or 404 immediately, wait a bit and retry before clicking Check.
+
+💡 Make sure you test via the node IP (not the pod IP) on port 32227 to confirm NodePort routing works.
