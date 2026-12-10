@@ -1,0 +1,230 @@
+Last week, the Nautilus DevOps team deployed a redis app on Kubernetes cluster, which was working fine so far. 
+This morning one of the team members was making some changes in this existing setup, but he made some mistakes and the app went down. We need to fix this as soon as possible. Please take a look.
+
+The deployment name is redis-deployment. The pods are not in running state right now, so please look into the issue and fix the same.
+
+Note: The kubectl utility on the jump-host has been configured to work with the Kubernetes cluster.
+
+SOLUTION
+Steps to Diagnose and Fix the Broken redis-deployment
+Since you haven't shared the exact error output yet, here's a systematic approach to find and fix the issue. Run these commands in order.
+
+Step 1: Find the deployment and its pods
+bash
+kubectl get deployment redis-deployment -o wide
+kubectl get pods -l app=redis -o wide
+If the label isn't app=redis, list all pods to identify the broken ones:
+
+bash
+kubectl get pods -A | grep redis
+Note the pod names and their STATUS (e.g., ImagePullBackOff, CrashLoopBackOff, Pending, CreateContainerConfigError, ErrImagePull, 0/1 Running).
+
+Step 2: Describe the deployment and pod to see the root cause
+bash
+kubectl describe deployment redis-deployment
+kubectl describe pod <pod-name>
+Look at the Events section at the bottom of the pod description. Common causes:
+
+Status	Likely cause
+ImagePullBackOff / ErrImagePull	Wrong image name/tag (e.g., redis:latst, redis:6.0.0 typo)
+CrashLoopBackOff	Bad command/args, wrong config, port conflict
+CreateContainerConfigError	Missing ConfigMap/Secret/env referenced by the container
+Pending	Unschedulable (resource limits too high, wrong nodeSelector)
+RunContainerError	Invalid command path or volume mount issue
+Step 3: Check container logs
+bash
+kubectl logs <pod-name> --previous   # logs from the crashed container
+kubectl logs <pod-name>              # current logs
+Step 4: Check the deployment's actual spec
+This is usually where the "mistake" is visible — someone edited the image tag, command, port, or env:
+
+bash
+kubectl get deployment redis-deployment -o yaml
+Look carefully at:
+
+spec.template.spec.containers[].image
+
+spec.template.spec.containers[].command / args
+
+spec.template.spec.containers[].ports
+
+spec.template.spec.containers[].env
+
+spec.replicas
+
+Step 5: Compare with rollout history / last working revision
+bash
+kubectl rollout history deployment/redis-deployment
+If a previous revision was working, you can roll back:
+
+bash
+kubectl rollout undo deployment/redis-deployment
+Or roll back to a specific revision:
+
+bash
+kubectl rollout undo deployment/redis-deployment --to-revision=<N>
+Step 6: Fix the actual misconfiguration
+Depending on what Step 2–4 revealed, fix accordingly. Most common fixes:
+
+A. Wrong image tag (e.g., redis:latest typo'd as redis:latst)
+bash
+kubectl set image deployment/redis-deployment redis=redis:latest
+(Replace redis with the actual container name from kubectl describe.)
+
+B. Bad command/args overriding the redis entrypoint
+Edit the deployment and remove/fix the broken command:
+
+bash
+kubectl edit deployment redis-deployment
+Ensure the container block looks like a normal redis deployment:
+
+yaml
+containers:
+  - name: redis
+    image: redis:latest
+    ports:
+      - containerPort: 6379
+C. Missing env / config reference
+If describe shows CreateContainerConfigError for a missing env var, add it back or point to the correct ConfigMap/Secret.
+
+D. Wrong port / port conflict
+Ensure containerPort: 6379 (redis default) is set correctly.
+
+Step 7: Verify the fix
+bash
+kubectl rollout status deployment/redis-deployment
+kubectl get pods -l app=redis
+Expected:
+
+text
+NAME                                READY   STATUS    RESTARTS   AGE
+redis-deployment-xxxxxxxxx-xxxxx    1/1     Running   0          xx
+Step 8: Confirm redis is actually responsive
+bash
+kubectl exec -it <redis-pod> -- redis-cli ping
+Expected:
+
+text
+PONG
+Quick "most likely fix" summary
+For a broken redis-deployment where a teammate "made some changes", the three most common breakages are:
+
+Image tag typo → kubectl set image deployment/redis-deployment <container>=redis:latest
+
+Wrong command/args added to the container → remove them via kubectl edit deployment redis-deployment
+
+Port changed → set containerPort: 6379
+
+If you can paste the output of:
+
+bash
+kubectl describe pod <pod-name>
+(or the deployment YAML), I can tell you the exact fix needed.
+
+If you want the fastest safe recovery
+Use the built-in rollback — it reverts the deployment to the last known-good revision:
+
+bash
+kubectl rollout history deployment/redis-deployment
+kubectl rollout undo deployment/redis-deployment
+kubectl rollout status deployment/redis-deployment
+kubectl get pods -l app=redis
+This restores the previous working spec immediately, which is ideal when the app is down in production. Then you can re-apply any intended change carefully afterward.
+
+Please share the output of kubectl describe pod <pod-name> or kubectl get deployment redis-deployment -o yaml if the fix isn't obvious from the steps above, and I'll pinpoint the exact misconfiguration.
+Diagnosis
+Your output reveals two typos introduced by the teammate, and both are fatal:
+
+Field	Current (broken)	Correct
+Container image	redis:alpin	redis:alpine
+ConfigMap volume name	redis-cofig	redis-config
+The pod is stuck in ContainerCreating (not ImagePullBackOff) because Kubernetes first tries to mount the ConfigMap volume. Since redis-cofig doesn't exist, the volume mount can never succeed. Once that's fixed, the invalid redis:alpin image would then cause ImagePullBackOff. So both must be corrected.
+
+Step 1: Confirm the correct ConfigMap exists in the cluster
+bash
+kubectl get configmap redis-config
+kubectl get configmap redis-cofig     # should return NotFound
+If redis-config exists (typical — the teammate just typo'd the reference), proceed to Step 2. If it does not exist, skip to Step 4 (create it first).
+
+Step 2: Fix both typos in one edit
+bash
+kubectl edit deployment redis-deployment
+Inside the editor, change:
+
+yaml
+      containers:
+      - name: redis-container
+        image: redis:alpin          # ❌ change to redis:alpine
+        ...
+      volumes:
+      - name: data
+        emptyDir: {}
+      - name: config
+        configMap:
+          name: redis-cofig         # ❌ change to redis-config
+Save and exit (:wq).
+
+Alternative (non-interactive) patch — fixes both at once:
+
+bash
+kubectl patch deployment redis-deployment --type=json -p='[
+  {"op":"replace","path":"/spec/template/spec/containers/0/image","value":"redis:alpine"},
+  {"op":"replace","path":"/spec/template/spec/volumes/1/configMap/name","value":"redis-config"}
+]'
+The volume at index 1 is config (index 0 is data / emptyDir), so the path /spec/template/spec/volumes/1/configMap/name targets the ConfigMap reference.
+
+Step 3: Wait for the rollout and verify
+bash
+kubectl rollout status deployment/redis-deployment
+kubectl get pods -l app=redis
+Expected:
+
+text
+NAME                                READY   STATUS    RESTARTS   AGE
+redis-deployment-xxxxxxxxx-xxxxx    1/1     Running   0          20s
+Confirm redis is actually responding:
+
+bash
+kubectl exec -it $(kubectl get pod -l app=redis -o jsonpath='{.items[0].metadata.name}') -- redis-cli ping
+Expected:
+
+text
+PONG
+Step 4 (only if redis-config does NOT exist)
+Create a minimal ConfigMap so the volume can mount, then re-apply the patch from Step 2:
+
+bash
+kubectl create configmap redis-config --from-literal=redis.conf=''
+(Or with real redis config content, e.g. appendonly yes, maxmemory 256mb, etc., depending on what the app expects.)
+
+Then:
+
+bash
+kubectl rollout status deployment/redis-deployment
+kubectl get pods -l app=redis
+Step 5 (optional but recommended): Inspect the volume mount path
+Your deployment mounts the ConfigMap at /redis-master and an emptyDir at /redis-master-data. Since no command/args is set in the container, redis will start with its default entrypoint and ignore the mounted config file — it will listen on 6379 with default settings. This is functionally fine for the app to come up, but if the original design intended redis to load /redis-master/redis.conf, the correct container command would be:
+
+yaml
+command: ["redis-server", "/redis-master/redis.conf"]
+If the original working revision had that command and it's now missing, verify with:
+
+bash
+kubectl rollout history deployment/redis-deployment
+kubectl get deployment redis-deployment -o jsonpath='{.spec.template.spec.containers[0].command}{"\n"}'
+If empty, the app still runs, but if the task's checker expects the config to be loaded, add the command back via kubectl edit.
+
+Summary of fixes
+bash
+# 1) Fix image typo
+kubectl set image deployment/redis-deployment redis-container=redis:alpine
+
+# 2) Fix ConfigMap reference typo
+kubectl patch deployment redis-deployment --type=json \
+  -p='[{"op":"replace","path":"/spec/template/spec/volumes/1/configMap/name","value":"redis-config"}]'
+
+# 3) Verify
+kubectl rollout status deployment/redis-deployment
+kubectl get pods -l app=redis
+kubectl exec -it $(kubectl get pod -l app=redis -o jsonpath='{.items[0].metadata.name}') -- redis-cli ping
+Once the pod shows 1/1 Running and redis-cli ping returns PONG, the deployment is fully recovered.
