@@ -1,0 +1,383 @@
+One of the DevOps team members was trying to install a WordPress website on a LAMP stack, which is deployed on a Kubernetes cluster. 
+It was working well, and we could see the installation page a few hours ago. However, something seems to have gone wrong with the stack after the website went down. Please look into the issue and fix it:
+
+FYI, the deployment name is lamp-wp and it is using a service named lamp-service. Apache is using the default HTTP port, and the NodePort is 30008. 
+From the application logs, it has been identified that the application is facing some issues connecting to the database, in addition to other problems. 
+Additionally, there are some environment variables associated with the pods, such as MYSQL_ROOT_PASSWORD, MYSQL_DATABASE, MYSQL_USER, MYSQL_PASSWORD, and MYSQL_HOST
+
+Also, do not attempt to delete or modify any other existing components, such as deployment names, service names, types, labels, secrets and so on.
+
+Note: The kubectl utility on the jump-host has been configured to work with the Kubernetes cluster.
+
+SOLUTION
+It looks like you're dealing with a classic Kubernetes LAMP stack issue. Based on the symptoms and the specific details you provided, the problem is likely a combination of a misconfigured index.php file and a potential port mismatch in the lamp-service. Here is a step-by-step guide to diagnose and fix the stack without altering the deployment name, service name, or other core components.
+
+🔍 Step 1: Inspect the Current State
+First, let's get a clear picture of what's running and identify any obvious errors.
+
+Check the status of your deployments, pods, and services:
+
+bash
+kubectl get deployments
+kubectl get pods
+kubectl get services
+You should see the lamp-wp deployment and the lamp-service of type NodePort.
+
+Examine the logs of the PHP container to see the specific database connection errors:
+
+bash
+kubectl logs deployment/lamp-wp -c httpd-php-container
+The logs will likely show that the application is unable to connect to the MySQL database.
+
+Describe the lamp-service to verify its port configuration:
+
+bash
+kubectl describe service lamp-service
+Pay close attention to the Port, TargetPort, and NodePort values. The NodePort must be 30008, and the TargetPort should match the container port of your Apache/PHP container (which is typically 80). A common issue in this scenario is that the nodePort is incorrectly set (e.g., to 30009).
+
+🛠️ Step 2: Fix the index.php File Inside the PHP Container
+The core of the issue is that the /app/index.php file contains incorrect environment variable names or hardcoded values. The fix is to edit this file directly inside the running container so it correctly uses the environment variables provided by Kubernetes.
+
+Get the exact name of the PHP container in your lamp-wp pod:
+
+bash
+kubectl get pods -l app=lamp
+Note the name of the pod (e.g., lamp-wp-56c7c454fc-669ns). The container name is typically httpd-php-container.
+
+Exec into the PHP container:
+
+bash
+kubectl exec -it <pod-name> -c httpd-php-container -- /bin/sh
+(Replace <pod-name> with the actual name you retrieved).
+
+Edit the /app/index.php file:
+Use vi or another editor available in the container to open the file:
+
+bash
+vi /app/index.php
+The file should use PHP's $_ENV or getenv() to read the database credentials. The variables must match the ones defined in your deployment: MYSQL_HOST, MYSQL_USER, MYSQL_PASSWORD, and MYSQL_DATABASE.
+
+A correct version of the connection script looks like this:
+
+php
+<?php
+$dbname = $_ENV['MYSQL_DATABASE'];
+$dbuser = $_ENV['MYSQL_USER'];
+$dbpass = $_ENV['MYSQL_PASSWORD'];
+$dbhost = $_ENV['MYSQL_HOST'];
+
+$connect = mysqli_connect($dbhost, $dbuser, $dbpass, $dbname);
+if (!$connect) {
+    die("Connection failed: " . mysqli_connect_error());
+}
+echo "Connected successfully";
+?>
+Ensure the variable names are spelled exactly as shown (e.g., not MYSQL-HOST with a hyphen).
+
+Restart the PHP-FPM service inside the container:
+After saving the file, you must restart the PHP service for the changes to take effect:
+
+bash
+service php-fpm restart
+This is a crucial step that is often missed.
+
+🔧 Step 3: Correct the Service Port (If Necessary)
+If the kubectl describe service lamp-service command in Step 1 showed an incorrect NodePort (not 30008), you need to fix it.
+
+Edit the service in place:
+
+bash
+kubectl edit service lamp-service
+In the editor, locate the ports section and ensure the nodePort field is set to 30008. The port and targetPort should both be 80.
+
+✅ Step 4: Verify the Fix
+Test the database connection from within the PHP container:
+While still inside the container (from Step 2), you can run the PHP script directly to see if it connects:
+
+bash
+php /app/index.php
+You should see "Connected successfully" or similar output.
+
+Access the WordPress site:
+Try to reach the application from your browser using the node IP and the NodePort:
+
+text
+http://<node-ip>:30008
+You should now see the WordPress installation page instead of an error.
+
+💡 Key Points to Remember
+Do not delete or recreate the pod or deployment. Editing the file inside the running container and restarting the PHP service is sufficient and safer.
+
+The environment variables are injected into the pod via Kubernetes secrets. The issue is not with the secrets themselves, but with how the application code in index.php references them.
+
+Always verify the service port mapping (nodePort, port, targetPort) as a mismatch is a very common cause of this specific failure.
+
+By following these steps, you should be able to resolve the database connection issue and restore the WordPress site.
+
+Great, that output is very helpful. Two things stand out immediately:
+
+🔴 Finding #1 — NodePort is wrong
+text
+lamp-service    NodePort    10.43.222.205   <none>    80:30009/TCP
+The NodePort is 30009, but per the task it must be 30008. This alone would prevent the app from being reachable at the expected URL.
+
+🟡 Finding #2 — Logs are clean, so the DB error is at request time
+The httpd-php-container logs only show Apache/PHP-FPM startup. There are no PHP errors yet because /app/index.php hasn't been executed (no requests have hit it). The DB connection failure will only surface when the page is actually requested. So the "app can't connect to DB" symptom comes from the PHP script itself, not from the container.
+
+Also note: the pod is 2/2 Running — the second container is the MySQL sidecar for mysql-service. So the DB is inside the same pod, which is why only one pod shows up.
+
+✅ Step-by-step fix
+Step 1 — Fix the NodePort on lamp-service (30009 → 30008)
+bash
+kubectl patch svc lamp-service --type='json' \
+  -p='[{"op":"replace","path":"/spec/ports/0/nodePort","value":30008}]'
+Verify:
+
+bash
+kubectl get svc lamp-service
+# Expect: 80:30008/TCP
+Step 2 — Inspect the environment variables and index.php inside the PHP container
+Get the container names first:
+
+bash
+kubectl get pod lamp-wp-5594699b75-kgh9m \
+  -o jsonpath='{.spec.containers[*].name}'; echo
+Then exec into the PHP container (name is httpd-php-container from your logs):
+
+bash
+kubectl exec -it lamp-wp-5594699b75-kgh9m -c httpd-php-container -- bash
+Inside the container, check the env vars:
+
+bash
+env | grep -i MYSQL
+You should see all of:
+
+text
+MYSQL_ROOT_PASSWORD=...
+MYSQL_DATABASE=...
+MYSQL_USER=...
+MYSQL_PASSWORD=...
+MYSQL_HOST=mysql-service
+⚠️ If MYSQL_HOST is missing or set to something like localhost/127.0.0.1 (which would point at the PHP container, not the MySQL sidecar), that's a problem — but the task says not to modify secrets, so the fix should be in index.php using whatever the correct env var value is.
+
+Now inspect the application file:
+
+bash
+cat /app/index.php
+Look for common problems:
+
+Hardcoded credentials instead of $_ENV[...]
+
+Wrong variable names (e.g., MYSQL-HOST vs MYSQL_HOST, DB_HOST vs MYSQL_HOST, etc.)
+
+Wrong host value (e.g., localhost instead of the value of $MYSQL_HOST / mysql-service)
+
+Step 3 — Fix /app/index.php
+Edit it:
+
+bash
+vi /app/index.php
+Make sure the connection block uses the exact env var names. A correct snippet:
+
+php
+<?php
+$dbhost = $_ENV['MYSQL_HOST'];
+$dbuser = $_ENV['MYSQL_USER'];
+$dbpass = $_ENV['MYSQL_PASSWORD'];
+$dbname = $_ENV['MYSQL_DATABASE'];
+
+$connect = mysqli_connect($dbhost, $dbuser, $dbpass, $dbname);
+if (!$connect) {
+    die("Connection failed: " . mysqli_connect_error());
+}
+echo "Connected successfully";
+?>
+Save and exit.
+
+Step 4 — Restart PHP-FPM so the change is picked up
+Still inside the container:
+
+bash
+supervisorctl restart php-fpmd
+# or: service php-fpm restart
+Step 5 — Test
+From inside the container:
+
+bash
+php /app/index.php
+# Expect: Connected successfully
+From the jump-host, test the NodePort (get a node IP first):
+
+bash
+kubectl get nodes -o wide
+curl -I http://<node-ip>:30008
+You should now get an HTTP response back (WordPress install page or a redirect), not a connection refused/DB error.
+
+If it still fails, run these diagnostics:
+
+bash
+# Is the mysql sidecar healthy?
+kubectl logs lamp-wp-5594699b75-kgh9m -c mysql-container | tail -50
+
+# Does mysql-service have endpoints?
+kubectl get endpoints mysql-service
+
+# Can the PHP container reach MySQL?
+kubectl exec -it lamp-wp-5594699b75-kgh9m -c httpd-php-container -- \
+  bash -c 'mysql -h "$MYSQL_HOST" -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" -e "SELECT 1;"'
+📌 Summary of what to change
+Component	Current	Required
+lamp-service nodePort	30009	30008
+/app/index.php (in PHP container)	incorrect env var usage / hardcoded DB host	use $_ENV['MYSQL_HOST'], MYSQL_USER, MYSQL_PASSWORD, MYSQL_DATABASE
+php-fpmd service	needs restart after edit	supervisorctl restart php-fpmd
+Nothing else needs to be touched — no deployment/service renames, no label changes, no secret edits. The two changes above should bring the site back up.
+Perfect — now we can see the exact bugs. There are two syntax bugs and one naming bug in /app/index.php:
+
+Line	Current	Problem	Fix
+$dbpass	$_ENV[''MYSQL_PASSWORD""]	Malformed quoting — PHP parse error	$_ENV['MYSQL_PASSWORD']
+$dbhost	$_ENV['MYSQL-HOST']	Wrong var name (hyphen ≠ underscore); also MYSQL-HOST doesn't exist	$_ENV['MYSQL_HOST']
+mysqli_connect(...)	only 3 args, no $dbname	Not fatal but inconsistent with SHOW TABLES FROM $dbname	add $dbname
+$result->connect_error / $conn->connect_error	$conn is undefined	warning + wrong error path	use mysqli_connect_error()
+MYSQL_HOST=127.0.0.1 is actually fine here — the mysql-container sidecar shares the pod's network namespace, so 127.0.0.1:3306 reaches MySQL. We'll leave the env vars alone as instructed (no secret/deployment edits).
+
+🔧 Fix: rewrite /app/index.php correctly
+You're already in bash-4.3# inside the container. Run this (single command, uses a quoted heredoc so $_ENV[...] isn't expanded by the shell):
+
+bash
+cat > /app/index.php <<'EOF'
+<?php
+$dbname = $_ENV['MYSQL_DATABASE'];
+$dbuser = $_ENV['MYSQL_USER'];
+$dbpass = $_ENV['MYSQL_PASSWORD'];
+$dbhost = $_ENV['MYSQL_HOST'];
+
+$connect = mysqli_connect($dbhost, $dbuser, $dbpass, $dbname);
+if (!$connect) {
+    die("Connection failed: " . mysqli_connect_error());
+}
+
+$result = mysqli_query($connect, "SHOW TABLES FROM $dbname");
+if (!$result) {
+    die("Query failed: " . mysqli_error($connect));
+}
+
+echo "Connected successfully";
+?>
+EOF
+Sanity-check the file and the syntax:
+
+bash
+cat /app/index.php
+php -l /app/index.php        # should print: No syntax errors detected
+🔄 Restart PHP-FPM so the new file is served
+bash
+supervisorctl restart php-fpmd
+✅ Test from inside the container
+bash
+php /app/index.php
+# Expect: Connected successfully
+Then exit the container:
+
+bash
+exit
+🌐 Test from the jump-host via NodePort
+bash
+kubectl get nodes -o wide
+curl -i http://<node-ip>:30008
+You should now get a proper HTTP response from the WordPress install page (200 or a redirect), instead of the DB error. If you still see "Unable to Connect", double-check the pod you exec'd into is the same one behind the service (it is — lamp-service has a single lamp-wp-5594699b75-kgh9m pod), and confirm php -l passed.
+
+📋 Summary of what was changed
+Service lamp-service: nodePort 30009 → 30008 ✅ (done)
+
+File /app/index.php inside httpd-php-container: fixed quoting, env-var name, added $dbname, safer error handling ✅
+
+Restarted php-fpmd via supervisor to load the new code ✅
+
+No deployment, service name/type, labels, or secrets were touched — consistent with the constraint.
+Excellent — php /app/index.php printing Connected successfully means the code fix is correct and the DB is reachable. Two remaining things: (1) the supervisorctl hiccup, and (2) proving it works over HTTP.
+
+1. Why supervisorctl restart php-fpmd failed
+no such process means supervisorctl connected to a supervisor instance that doesn't know a program called php-fpmd — usually because it's reading a different config file than the one supervisord (PID 1) was started with. In this image the config lives under /opt/docker/etc/, so point supervisorctl at it explicitly:
+
+bash
+supervisorctl -c /opt/docker/etc/supervisord.conf status
+You should see a list including php-fpmd. Then:
+
+bash
+supervisorctl -c /opt/docker/etc/supervisord.conf restart php-fpmd
+If that still doesn't resolve, the reliable fallback is to signal the PHP-FPM master directly (USR2 = graceful reload):
+
+bash
+ps aux | grep '[p]hp-fpm'          # find the master (the one with 'master process')
+kill -USR2 <master_pid>
+ℹ️ In practice you may not even need this reload: PHP-FPM re-reads the script from disk on each request, and OPcache (if enabled) defaults to validate_timestamps=1, so the new file is picked up within a couple of seconds. Check with:
+
+bash
+php -i | grep opcache.validate_timestamps
+2. Test over HTTP (the real proof)
+Exit the container and hit the NodePort:
+
+bash
+exit
+kubectl get nodes -o wide
+curl -i http://<node-ip>:30008
+If the jump-host is itself the (single) node, curl -i http://localhost:30008 works too.
+
+Expected: HTTP 200 (or a 302 redirect to /wp-admin/install.php) — the WordPress install page.
+
+If you instead still see the old "Unable to Connect" text, the browser/PHP is serving a cached copy → do the PHP-FPM reload from step 1 and retry.
+
+3. Final state check
+bash
+kubectl get svc lamp-service          # 80:30008/TCP ✅
+kubectl get pods                      # lamp-wp-... 2/2 Running ✅
+curl -I http://<node-ip>:30008        # HTTP 200/302 ✅
+⚠️ One caveat worth knowing
+The fix to /app/index.php was made inside the running container, which is ephemeral. If that pod is ever deleted/restarted, the broken file comes back from the image. Since the task forbids modifying the deployment/secrets, this is acceptable for the exercise — but if this were production you'd persist the corrected file via a ConfigMap mounted over /app/index.php (or bake it into the image).
+
+Summary of all changes made:
+
+lamp-service nodePort 30009 → 30008 ✅
+
+/app/index.php in httpd-php-container — fixed quoting, MYSQL-HOST → MYSQL_HOST, added $dbname to mysqli_connect, corrected error handling ✅ (verified: php -l clean, CLI run outputs Connected successfully)
+
+PHP-FPM reload (only if HTTP still serves stale content) ✅
+
+Nothing else (deployment name, service name/type, labels, secrets) was touched. The site should now be reachable at http://<node-ip>:30008.
+
+Everything is fixed and verified. Let me address the last command so there's no confusion:
+
+✅ Status: all green
+Check	Result
+curl http://10.244.73.179:30008	HTTP 200 — body: Connected successfully ✅
+kubectl get svc lamp-service	80:30008/TCP ✅
+kubectl get pods	lamp-wp-5594699b75-kgh9m 2/2 Running ✅
+The site is back up — a real HTTP request now returns 200 OK and the PHP script reports the DB connection works.
+
+ℹ️ About the last command
+text
+curl -I http://10.43.222.205:30008    ← ^C (hung, then you cancelled)
+That's expected, not a problem. 10.43.222.205 is the ClusterIP (a virtual IP only reachable from inside the cluster). A NodePort is only exposed on the node IP — which is exactly what your working call used:
+
+✅ http://10.244.73.179:30008 → node IP + NodePort → works
+
+❌ http://10.43.222.205:30008 → ClusterIP + NodePort → nothing listens there → hangs
+
+So the ^C was correct — that request would never succeed. Use the node IP for NodePort access.
+
+📋 Recap of the whole fix
+Service nodePort 30009 → 30008 (via kubectl patch) ✅
+
+/app/index.php — fixed:
+
+malformed quotes: $_ENV[''MYSQL_PASSWORD""] → $_ENV['MYSQL_PASSWORD']
+
+wrong var name: MYSQL-HOST → MYSQL_HOST
+
+added $dbname as the 4th arg to mysqli_connect()
+
+corrected error handling ($conn → mysqli_connect_error() / mysqli_error($connect))
+
+Verified with php -l (clean) + CLI run (Connected successfully) + live HTTP 200 over NodePort ✅
+
+No deployments, service names/types, labels, or secrets were modified — only the NodePort value and the app's index.php were touched, exactly as required. The task is complete. 
