@@ -1,0 +1,104 @@
+To test resilience and recreation behavior in Terraform, the DevOps team needs to demonstrate the use of the -replace option to forcefully recreate an EC2 instance without changing its configuration. 
+Please complete the following tasks:
+Use the Terraform CLI -replace option to destroy and recreate the EC2 instance xfusion-ec2, even though the configuration remains unchanged.
+Ensure that the instance is recreated successfully.
+
+Notes:
+
+The new instance created using the -replace option should have a different instance ID than the previously provisioned instance.
+
+The Terraform working directory is /home/bob/terraform.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+SOLUTION
+
+Forcefully recreate the EC2 instance with -replace
+Step 1 — Find the resource address of the instance
+bash
+cd /home/bob/terraform
+terraform state list
+Look for the line corresponding to xfusion-ec2, e.g.:
+
+text
+aws_instance.xfusion_ec2
+The resource address in Terraform is aws_instance.<resource_name_in_main.tf> — not the Name tag. Use whatever the state list shows. In the examples below I'll assume it is aws_instance.xfusion_ec2 — adjust if yours differs.
+
+Step 2 — Record the current instance ID (for comparison)
+bash
+terraform state show aws_instance.xfusion_ec2 | grep '^ *id *=' 
+Or via the AWS CLI / LocalStack:
+
+bash
+aws ec2 describe-instances --region us-east-1 \
+  --filters "Name=tag:Name,Values=xfusion-ec2" \
+  --endpoint-url http://aws:4566 \
+  --query 'Reservations[].Instances[].InstanceId' --output text
+Write this ID down — call it OLD_ID.
+
+Step 3 — Force replacement
+bash
+terraform apply -replace="aws_instance.xfusion_ec2" -auto-approve
+Terraform will show a plan like:
+
+text
+-/+ resource "aws_instance" "xfusion_ec2" {
+      ...
+    }
+Plan: 1 to add, 0 to change, 1 to destroy.
+and then destroy the old instance and create a new one. The configuration itself is unchanged — only the -replace flag forces the destroy/create cycle.
+
+Step 4 — Verify the new instance has a different ID
+bash
+terraform state show aws_instance.xfusion_ec2 | grep '^ *id *=' 
+or
+
+bash
+aws ec2 describe-instances --region us-east-1 \
+  --filters "Name=tag:Name,Values=xfusion-ec2" \
+  --endpoint-url http://aws:4566 \
+  --query 'Reservations[].Instances[].InstanceId' --output text
+The new ID (NEW_ID) must be different from OLD_ID. That's the proof the instance was actually recreated rather than left in place.
+
+Step 5 — Confirm config is stable (No changes)
+bash
+terraform plan
+Expected output:
+
+text
+No changes. Your infrastructure matches the configuration.
+If it doesn't say that, something drifted — fix it before submitting.
+
+Summary of commands
+bash
+cd /home/bob/terraform
+
+# 1. Identify resource address
+terraform state list | grep -i xfusion
+
+# 2. Note the old ID
+terraform state show aws_instance.xfusion_ec2 | grep ' id '
+
+# 3. Force destroy + recreate
+terraform apply -replace="aws_instance.xfusion_ec2" -auto-approve
+
+# 4. Confirm the new ID differs
+terraform state show aws_instance.xfusion_ec2 | grep ' id '
+
+# 5. Make sure plan is clean
+terraform plan
+Key points
+What you're testing	How
+-replace on a specific resource	terraform apply -replace="aws_instance.xfusion_ec2"
+Config unchanged	No edits to .tf files — just the flag
+Instance actually recreated	New id in state ≠ old id
+Clean end state	terraform plan → No changes
+Tip
+Prefer the newer -replace=ADDRESS syntax over the deprecated terraform taint aws_instance.xfusion_ec2 — it is scoped to a single apply run and does not leave a tainted resource behind.
+
+If you get resource not found in state — the address is wrong. Run terraform state list and copy the exact string after aws_instance..
+
+If aws_instance.xfusion_ec2 was already recreated in a prior run and you run -replace again, that's fine — each run produces a new ID.
+
