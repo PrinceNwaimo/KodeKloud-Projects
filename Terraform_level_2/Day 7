@@ -1,0 +1,102 @@
+The monitoring team wants to improve observability into the streaming infrastructure. Your task is to implement a solution using Amazon Kinesis and CloudWatch. 
+The team wants to ensure that if write throughput exceeds provisioned limits, an alert is triggered immediately.
+
+As a member of the Nautilus DevOps Team, perform the following tasks using Terraform:
+
+Create a Kinesis Data Stream: Name the stream devops-kinesis-stream with a shard count of 1.
+
+Enable Monitoring: Enable shard-level metrics for the stream to track ingestion and throughput errors.
+
+Create a CloudWatch Alarm: Name the alarm devops-kinesis-alarm and monitor the WriteProvisionedThroughputExceeded metric. The alarm should trigger if the metric exceeds a threshold of 1.
+
+Ensure Alerting: Configure the CloudWatch alarm to detect write throughput issues exceeding provisioned limits.
+
+Create the main.tf file (do not create a separate .tf file) to provision the Kinesis stream, CloudWatch alarm, and ensure alerting.
+
+Create the outputs.tf file with the following variable names to output:
+
+kke_kinesis_stream_name for the Kinesis stream name.
+
+kke_kinesis_alarm_name for the CloudWatch alarm name.
+
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+SOLUTION
+Solution
+main.tf
+hcl
+# Kinesis Data Stream with shard-level monitoring enabled
+resource "aws_kinesis_stream" "kinesis_stream" {
+  name        = "devops-kinesis-stream"
+  shard_count = 1
+
+  shard_level_metrics = [
+    "IncomingBytes",
+    "IncomingRecords",
+    "OutgoingBytes",
+    "OutgoingRecords",
+    "WriteProvisionedThroughputExceeded",
+    "ReadProvisionedThroughputExceeded",
+    "IteratorAgeMilliseconds",
+  ]
+
+  tags = {
+    Name = "devops-kinesis-stream"
+  }
+}
+
+# CloudWatch Alarm for WriteProvisionedThroughputExceeded
+resource "aws_cloudwatch_metric_alarm" "kinesis_alarm" {
+  alarm_name          = "devops-kinesis-alarm"
+  alarm_description   = "Alarm when Kinesis write throughput exceeds provisioned limits"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "WriteProvisionedThroughputExceeded"
+  namespace           = "AWS/Kinesis"
+  period              = 60
+  statistic           = "Sum"
+  threshold           = 1
+
+  dimensions = {
+    StreamName = aws_kinesis_stream.kinesis_stream.name
+  }
+
+  treat_missing_data = "notBreaching"
+
+  tags = {
+    Name = "devops-kinesis-alarm"
+  }
+}
+outputs.tf
+hcl
+output "kke_kinesis_stream_name" {
+  value = aws_kinesis_stream.kinesis_stream.name
+}
+
+output "kke_kinesis_alarm_name" {
+  value = aws_cloudwatch_metric_alarm.kinesis_alarm.alarm_name
+}
+Explanation
+aws_kinesis_stream.kinesis_stream — Creates a Kinesis Data Stream named devops-kinesis-stream with shard_count = 1. The shard_level_metrics block enables shard-level CloudWatch metrics, including WriteProvisionedThroughputExceeded (which tracks write throughput errors) along with the standard ingestion/throughput metrics.
+
+aws_cloudwatch_metric_alarm.kinesis_alarm — Creates an alarm named devops-kinesis-alarm that watches the WriteProvisionedThroughputExceeded metric in the AWS/Kinesis namespace, scoped to the stream via the StreamName dimension. It fires when the summed value is greater than 1 over a 60-second period, using treat_missing_data = "notBreaching" so the alarm doesn't falsely trigger when there's no traffic.
+
+outputs.tf — Exposes kke_kinesis_stream_name and kke_kinesis_alarm_name as required.
+
+Verification
+bash
+cd /home/bob/terraform
+terraform init
+terraform apply -auto-approve
+terraform plan
+The final terraform plan should report:
+
+text
+No changes. Your infrastructure matches the configuration.
