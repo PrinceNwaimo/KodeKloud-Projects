@@ -1,0 +1,194 @@
+As part of a data migration project, the team lead has tasked the team with migrating data from an existing S3 bucket to a new S3 bucket. 
+The existing bucket contains a substantial amount of data that must be accurately transferred to the new bucket. 
+The team is responsible for creating the new S3 bucket using Terraform and ensuring that all data from the existing bucket is copied or synced to the new bucket completely and accurately. 
+It is imperative to perform thorough verification steps to confirm that all data has been successfully transferred to the new bucket without any loss or corruption.
+
+As a member of the Nautilus DevOps Team, your task is to perform the following using Terraform:
+
+Create a New Private S3 Bucket: Name the bucket nautilus-sync-364413504 and store this bucket name in a variable named KKE_BUCKET.
+
+Data Migration: Migrate all data from the existing nautilus-s3-364413504 bucket to the new nautilus-sync-364413504 bucket.
+
+Ensure Data Consistency: Ensure that both buckets contain the same data after migration.
+
+Update the main.tf file (do not create a separate .tf file) to provision a new private S3 bucket and migrate the data.
+
+Use the variables.tf file with the following variable:
+
+KKE_BUCKET: The name for the new bucket created.
+Use the outputs.tf file with the following outputs:
+
+new_kke_bucket_name: The name of the new bucket created.
+
+new_kke_bucket_acl: The ACL of the new bucket created.
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.  
+
+main.tf:
+resource "aws_s3_bucket" "wordpress_bucket" {
+  bucket = "nautilus-s3-364413504"
+}
+
+resource "aws_s3_bucket_acl" "wordpress_bucket_acl" {
+  bucket = aws_s3_bucket.wordpress_bucket.id
+  acl    = "private"
+}
+
+provider.tf:
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+      version = "5.91.0"
+    }
+  }
+}
+
+provider "aws" {
+  region                      = "us-east-1"
+  skip_credentials_validation = true
+  skip_requesting_account_id  = true
+  s3_use_path_style = true
+
+endpoints {
+    ec2            = "http://aws:4566"
+    apigateway     = "http://aws:4566"
+    cloudformation = "http://aws:4566"
+    cloudwatch     = "http://aws:4566"
+    dynamodb       = "http://aws:4566"
+    es             = "http://aws:4566"
+    firehose       = "http://aws:4566"
+    iam            = "http://aws:4566"
+    kinesis        = "http://aws:4566"
+    lambda         = "http://aws:4566"
+    route53        = "http://aws:4566"
+    redshift       = "http://aws:4566"
+    s3             = "http://aws:4566"
+    secretsmanager = "http://aws:4566"
+    ses            = "http://aws:4566"
+    sns            = "http://aws:4566"
+    sqs            = "http://aws:4566"
+    ssm            = "http://aws:4566"
+    stepfunctions  = "http://aws:4566"
+    sts            = "http://aws:4566"
+    rds            = "http://aws:4566"
+  }
+}
+
+SOLUTION
+Create these three files in /home/bob/terraform. Keep the existing wordpress_bucket block — it represents the source bucket.
+
+variables.tf
+hcl
+variable "KKE_BUCKET" {
+  description = "Name of the new S3 bucket"
+  type        = string
+  default     = "nautilus-sync-364413504"
+}
+main.tf
+hcl
+# Existing source bucket
+resource "aws_s3_bucket" "wordpress_bucket" {
+  bucket = "nautilus-s3-364413504"
+}
+
+resource "aws_s3_bucket_acl" "wordpress_bucket_acl" {
+  bucket = aws_s3_bucket.wordpress_bucket.id
+  acl    = "private"
+}
+
+# New destination bucket
+resource "aws_s3_bucket" "nautilus_sync_bucket" {
+  bucket = var.KKE_BUCKET
+}
+
+resource "aws_s3_bucket_ownership_controls" "nautilus_sync_bucket_ownership" {
+  bucket = aws_s3_bucket.nautilus_sync_bucket.id
+
+  rule {
+    object_ownership = "BucketOwnerPreferred"
+  }
+}
+
+resource "aws_s3_bucket_acl" "nautilus_sync_bucket_acl" {
+  depends_on = [
+    aws_s3_bucket_ownership_controls.nautilus_sync_bucket_ownership
+  ]
+
+  bucket = aws_s3_bucket.nautilus_sync_bucket.id
+  acl    = "private"
+}
+
+# Migrate all objects from source bucket to destination bucket
+resource "terraform_data" "s3_sync" {
+  triggers_replace = [
+    aws_s3_bucket.wordpress_bucket.id,
+    aws_s3_bucket.nautilus_sync_bucket.id
+  ]
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 \
+      aws --endpoint-url=http://aws:4566 s3 sync \
+        s3://${aws_s3_bucket.wordpress_bucket.bucket} \
+        s3://${aws_s3_bucket.nautilus_sync_bucket.bucket} \
+        --delete --no-progress
+    EOT
+  }
+}
+terraform_data is built into Terraform 1.4+. If your Terraform version is older, replace it with null_resource and triggers instead of triggers_replace.
+
+outputs.tf
+hcl
+output "new_kke_bucket_name" {
+  value = aws_s3_bucket.nautilus_sync_bucket.bucket
+}
+
+output "new_kke_bucket_acl" {
+  value = aws_s3_bucket_acl.nautilus_sync_bucket_acl.acl
+}
+Run
+bash
+cd /home/bob/terraform
+terraform init
+terraform apply --auto-approve
+Confirm no pending changes
+bash
+terraform plan
+Expected:
+
+text
+No changes. Your infrastructure matches the configuration.
+Verify outputs
+bash
+terraform output new_kke_bucket_name
+terraform output new_kke_bucket_acl
+Expected:
+
+text
+"nautilus-sync-364413504"
+"private"
+Verify data was copied correctly
+bash
+aws --endpoint-url=http://aws:4566 s3 ls s3://nautilus-s3-364413504 --recursive
+aws --endpoint-url=http://aws:4566 s3 ls s3://nautilus-sync-364413504 --recursive
+To confirm there are no differences without modifying anything:
+
+bash
+aws --endpoint-url=http://aws:4566 s3 sync \
+  s3://nautilus-s3-364413504 \
+  s3://nautilus-sync-364413504 \
+  --delete --dryrun
+If no operations are listed, both buckets contain the same data.
+
+If Terraform reports that the source bucket already exists and is not in state, import it first:
+
+bash
+terraform import aws_s3_bucket.wordpress_bucket nautilus-s3-364413504
+Then re-run terraform apply --auto-approve.
