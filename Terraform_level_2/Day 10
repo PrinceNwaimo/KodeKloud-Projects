@@ -1,0 +1,139 @@
+The Nautilus DevOps team wants to set up EC2 instances that securely upload application logs to S3 using IAM roles.
+
+Create an EC2 instance named devops-ec2 that can access an S3 bucket securely.
+
+Create an S3 bucket named devops-logs-166269243.
+
+Create an IAM role named devops-role with a policy named devops-access-policy allowing S3 PutObject on the above bucket.
+
+Attach the IAM role to the EC2 instance to allow it to upload logs to the bucket.
+
+Create the main.tf (do not create a separate .tf file) to provision the EC2, s3, role and policy.
+
+Create the variables.tffile to declare the following:
+
+KKE_BUCKET_NAME: name of the bucket.
+KKE_POLICY_NAME: name of the policy.
+KKE_ROLE_NAME: name of the role.
+Create the terraform.tfvars file to assign values to variables.
+
+Create a data.tf file to fetch the latest Amazon Linux 2 AMI.
+
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+SOLUTION
+Use the following files in /home/bob/terraform.
+
+variables.tf
+hcl
+variable "KKE_BUCKET_NAME" {
+  description = "Name of the S3 bucket"
+  type        = string
+}
+
+variable "KKE_POLICY_NAME" {
+  description = "Name of the IAM policy"
+  type        = string
+}
+
+variable "KKE_ROLE_NAME" {
+  description = "Name of the IAM role"
+  type        = string
+}
+terraform.tfvars
+hcl
+KKE_BUCKET_NAME = "devops-logs-166269243"
+KKE_POLICY_NAME = "devops-access-policy"
+KKE_ROLE_NAME   = "devops-role"
+data.tf
+hcl
+data "aws_ami" "amazon_linux_2" {
+  most_recent = true
+  owners      = ["amazon"]
+
+  filter {
+    name   = "name"
+    values = ["amzn2-ami-hvm-*-x86_64-gp2"]
+  }
+}
+main.tf
+hcl
+# S3 bucket for application logs
+resource "aws_s3_bucket" "logs_bucket" {
+  bucket = var.KKE_BUCKET_NAME
+}
+
+# IAM role that EC2 instances can assume
+resource "aws_iam_role" "devops_role" {
+  name = var.KKE_ROLE_NAME
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+        Action = "sts:AssumeRole"
+      }
+    ]
+  })
+}
+
+# IAM policy allowing PutObject to the logs bucket
+resource "aws_iam_policy" "devops_access_policy" {
+  name = var.KKE_POLICY_NAME
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:PutObject"]
+        Resource = "arn:aws:s3:::${var.KKE_BUCKET_NAME}/*"
+      }
+    ]
+  })
+}
+
+# Attach the policy to the role
+resource "aws_iam_role_policy_attachment" "attach_policy" {
+  role       = aws_iam_role.devops_role.name
+  policy_arn = aws_iam_policy.devops_access_policy.arn
+}
+
+# Instance profile required for attaching an IAM role to EC2
+resource "aws_iam_instance_profile" "devops_instance_profile" {
+  name = "devops-instance-profile"
+  role = aws_iam_role.devops_role.name
+}
+
+# EC2 instance with the IAM role attached
+resource "aws_instance" "devops_ec2" {
+  ami                  = data.aws_ami.amazon_linux_2.id
+  instance_type        = "t2.micro"
+  iam_instance_profile = aws_iam_instance_profile.devops_instance_profile.name
+
+  tags = {
+    Name = "devops-ec2"
+  }
+}
+Then run:
+
+bash
+cd /home/bob/terraform
+terraform init
+terraform apply -auto-approve
+terraform plan
+The final terraform plan should return:
+
+text
+No changes. Your infrastructure matches the configuration.
