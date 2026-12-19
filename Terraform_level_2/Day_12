@@ -1,0 +1,140 @@
+The Nautilus DevOps team is implementing a messaging system in AWS. They want to create an SNS topic and an SQS queue. 
+The team needs to subscribe the SQS queue to the SNS topic so that any messages sent to the SNS topic will be delivered to the SQS queue.
+
+Create an SNS topic named datacenter-sns-topic.
+
+Create an SQS queue named datacenter-sqs-queue.
+
+Subscribe the SQS queue to the SNS topic.
+
+Use the main.tf file (do not create a separate .tf file) to provision the SNS topic and SQS queue.
+
+Create the outputs.tf file, and use the following:
+
+The ARN of the SNS topic using the output variable kke_sns_topic_arn.
+
+The URL of the SQS queue using the output variable kke_sqs_queue_url.
+
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+SOLUTION
+Create these two files in /home/bob/terraform (your existing provider.tf stays as-is).
+
+main.tf
+hcl
+resource "aws_sns_topic" "datacenter_sns_topic" {
+  name = "datacenter-sns-topic"
+}
+
+resource "aws_sqs_queue" "datacenter_sqs_queue" {
+  name = "datacenter-sqs-queue"
+}
+
+# Allow the SNS topic to send messages to the SQS queue
+resource "aws_sqs_queue_policy" "datacenter_sqs_policy" {
+  queue_url = aws_sqs_queue.datacenter_sqs_queue.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "sns.amazonaws.com"
+        }
+        Action   = "sqs:SendMessage"
+        Resource = aws_sqs_queue.datacenter_sqs_queue.arn
+        Condition = {
+          ArnEquals = {
+            "aws:SourceArn" = aws_sns_topic.datacenter_sns_topic.arn
+          }
+        }
+      }
+    ]
+  })
+}
+
+# Subscribe the SQS queue to the SNS topic
+resource "aws_sns_topic_subscription" "datacenter_subscription" {
+  depends_on = [aws_sqs_queue_policy.datacenter_sqs_policy]
+
+  topic_arn = aws_sns_topic.datacenter_sns_topic.arn
+  protocol  = "sqs"
+  endpoint  = aws_sqs_queue.datacenter_sqs_queue.arn
+}
+outputs.tf
+hcl
+output "kke_sns_topic_arn" {
+  value = aws_sns_topic.datacenter_sns_topic.arn
+}
+
+output "kke_sqs_queue_url" {
+  value = aws_sqs_queue.datacenter_sqs_queue.id
+}
+💡 Key details
+SNS topic: datacenter-sns-topic — exactly as required.
+
+SQS queue: datacenter-sqs-queue — exactly as required.
+
+Queue policy: In AWS, an SQS queue will not receive messages from SNS unless its resource policy explicitly allows sns.amazonaws.com to call sqs:SendMessage. The Condition restricts it to this specific topic via aws:SourceArn.
+
+Subscription: protocol = "sqs", endpoint = aws_sqs_queue.datacenter_sqs_queue.arn — the queue ARN is what SNS uses to deliver messages.
+
+depends_on: Ensures the queue policy is in place before the subscription is created, avoiding a race where the subscription is created before the queue can accept messages.
+
+No tags: Kept minimal to avoid LocalStack drift, so terraform plan stays clean.
+
+aws_sqs_queue.id returns the queue URL, which is exactly what kke_sqs_queue_url requires.
+
+🚀 Run
+bash
+cd /home/bob/terraform
+terraform init
+terraform apply --auto-approve
+✅ Confirm no pending changes
+bash
+terraform plan
+Expected:
+
+text
+No changes. Your infrastructure matches the configuration.
+🔍 Verify
+bash
+# SNS topic exists
+aws --endpoint-url=http://aws:4566 sns list-topics
+
+# SQS queue exists
+aws --endpoint-url=http://aws:4566 sqs list-queues
+
+# Subscription exists and points to the queue
+aws --endpoint-url=http://aws:4566 sns list-subscriptions-by-topic \
+  --topic-arn "$(terraform output -raw kke_sns_topic_arn)"
+
+# Outputs
+terraform output kke_sns_topic_arn
+terraform output kke_sqs_queue_url
+Expected outputs:
+
+text
+arn:aws:sns:us-east-1:000000000000:datacenter-sns-topic
+http://aws:4566/000000000000/datacenter-sqs-queue
+🔄 Optional end-to-end delivery test
+bash
+TOPIC_ARN=$(terraform output -raw kke_sns_topic_arn)
+QUEUE_URL=$(terraform output -raw kke_sqs_queue_url)
+
+aws --endpoint-url=http://aws:4566 sns publish \
+  --topic-arn "$TOPIC_ARN" \
+  --message "hello from sns"
+
+aws --endpoint-url=http://aws:4566 sqs receive-message \
+  --queue-url "$QUEUE_URL" \
+  --max-number-of-messages 1
+If the received message contains "hello from sns", the SNS → SQS subscription is working correctly.
