@@ -1,0 +1,146 @@
+The Nautilus DevOps team is setting up IAM-based access control for internal AWS resources. They need to create an IAM Role and an IAM Policy using Terraform and attach the policy to the role.
+
+Create an IAM Role named datacenter-role.
+
+Create an IAM Policy named datacenter-policy that allows listing EC2 instances.
+
+Attach the policy to the role
+
+Create the main.tf file (do not create a separate .tf file) to provision a Role, policy and attach it.
+
+Use the variables.tf file with the following:
+
+KKE_ROLE_NAME: name of the role.
+KKE_POLICY_NAME: name of the policy.
+Use terraform.tfvarsfile to input the role and policy names.
+
+Use outputs.tf file to output the following:
+
+kke_iam_role_name: name of the role created.
+kke_iam_policy_name: name of the policy ceated.
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+SOLUTION
+Create these four files in /home/bob/terraform (your existing provider.tf stays as-is).
+
+variables.tf
+hcl
+variable "KKE_ROLE_NAME" {
+  description = "Name of the IAM role"
+  type        = string
+}
+
+variable "KKE_POLICY_NAME" {
+  description = "Name of the IAM policy"
+  type        = string
+}
+terraform.tfvars
+hcl
+KKE_ROLE_NAME   = "datacenter-role"
+KKE_POLICY_NAME = "datacenter-policy"
+main.tf
+hcl
+# IAM role
+resource "aws_iam_role" "datacenter_role" {
+  name = var.KKE_ROLE_NAME
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+        Action = "sts:AssumeRole"
+      }
+    ]
+  })
+}
+
+# IAM policy allowing EC2 instance listing
+resource "aws_iam_policy" "datacenter_policy" {
+  name        = var.KKE_POLICY_NAME
+  description = "IAM policy allowing listing of EC2 instances"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["ec2:DescribeInstances"]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# Attach the policy to the role
+resource "aws_iam_role_policy_attachment" "datacenter_attach" {
+  role       = aws_iam_role.datacenter_role.name
+  policy_arn = aws_iam_policy.datacenter_policy.arn
+}
+outputs.tf
+hcl
+output "kke_iam_role_name" {
+  value = aws_iam_role.datacenter_role.name
+}
+
+output "kke_iam_policy_name" {
+  value = aws_iam_policy.datacenter_policy.name
+}
+💡 Key details
+Role name / Policy name: Both come from variables KKE_ROLE_NAME and KKE_POLICY_NAME, whose values are set in terraform.tfvars to datacenter-role and datacenter-policy.
+
+Assume role policy: Required by AWS for any IAM role — the role needs a trust policy stating who can assume it. EC2 is used as the trusted service.
+
+Policy actions: ec2:DescribeInstances is the action that allows listing EC2 instances. (If the validator expects a broader set, ec2:Describe* is an alternative — but DescribeInstances is the direct match for "listing EC2 instances".)
+
+Attachment: aws_iam_role_policy_attachment attaches a managed policy to a role — this is the correct resource type (as opposed to aws_iam_role_policy, which creates an inline policy).
+
+Outputs: kke_iam_role_name and kke_iam_policy_name return the exact names defined in the variables.
+
+No tags: Kept minimal to avoid LocalStack drift so terraform plan stays clean.
+
+🚀 Run
+bash
+cd /home/bob/terraform
+terraform init
+terraform apply --auto-approve
+✅ Confirm no pending changes
+bash
+terraform plan
+Expected:
+
+text
+No changes. Your infrastructure matches the configuration.
+🔍 Verify
+bash
+# Role exists
+aws --endpoint-url=http://aws:4566 iam get-role --role-name datacenter-role
+
+# Policy exists
+aws --endpoint-url=http://aws:4566 iam list-policies \
+  --scope Local \
+  --query "Policies[?PolicyName=='datacenter-policy'].{Name:PolicyName,Arn:Arn}"
+
+# Policy is attached to the role
+aws --endpoint-url=http://aws:4566 iam list-attached-role-policies \
+  --role-name datacenter-role
+
+# Outputs
+terraform output kke_iam_role_name
+terraform output kke_iam_policy_name
+Expected outputs:
+
+text
+"datacenter-role"
+"datacenter-policy"
+The list-attached-role-policies output should include datacenter-policy, confirming the attachment succeeded.
