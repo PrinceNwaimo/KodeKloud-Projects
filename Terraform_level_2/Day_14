@@ -1,0 +1,96 @@
+The Nautilus DevOps team is experimenting with Terraform provisioners. Your task is to create an IAM user and use a local-exec provisioner to log a confirmation message.
+
+Create an IAM user named iamuser_kirsty.
+
+Use a local-exec provisioner with the IAM user resource to log the message KKE iamuser_kirsty has been created successfully! to a file called KKE_user_created.log under home/bob/terraform.
+
+Create the main.tf file (do not create a separate .tf file) to provision an IAM user.
+
+Use variables.tf file with the following:
+
+KKE_USER_NAME: name of the IAM user.
+Use terraform.tfvars to input the name of the IAM user.
+
+Use outputs.tf file with the following:
+
+kke_iam_user_name: name of the IAM user.
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+SOLUTION
+Create these four files in /home/bob/terraform (your existing provider.tf stays as-is).
+
+variables.tf
+hcl
+variable "KKE_USER_NAME" {
+  description = "Name of the IAM user"
+  type        = string
+}
+terraform.tfvars
+hcl
+KKE_USER_NAME = "iamuser_kirsty"
+main.tf
+hcl
+resource "aws_iam_user" "iamuser_kirsty" {
+  name = var.KKE_USER_NAME
+
+  provisioner "local-exec" {
+    command = "echo 'KKE ${var.KKE_USER_NAME} has been created successfully!' > /home/bob/terraform/KKE_user_created.log"
+  }
+}
+outputs.tf
+hcl
+output "kke_iam_user_name" {
+  value = aws_iam_user.iamuser_kirsty.name
+}
+💡 Key details
+local-exec runs only on resource creation — that's how provisioners work in Terraform. It executes once when the aws_iam_user is first created, then never again on subsequent applies. So terraform plan returning "No changes" is expected and correct — the log file was already written during the initial apply.
+
+Message format: KKE iamuser_kirsty has been created successfully! — produced by echo 'KKE ${var.KKE_USER_NAME} has been created successfully!'. The single quotes preserve the ! character, and non-interactive shells don't perform history expansion, so it's safe.
+
+File path: /home/bob/terraform/KKE_user_created.log — absolute path ensures it lands in the right place regardless of where Terraform is invoked from.
+
+Interpolation: ${var.KKE_USER_NAME} keeps the message in sync with the variable, so if the name ever changes, the log message changes too.
+
+No tags: Kept minimal to avoid LocalStack drift, so terraform plan stays clean.
+
+🚀 Run
+bash
+cd /home/bob/terraform
+terraform init
+terraform apply --auto-approve
+✅ Confirm no pending changes
+bash
+terraform plan
+Expected:
+
+text
+No changes. Your infrastructure matches the configuration.
+🔍 Verify the log file and output
+bash
+cat /home/bob/terraform/KKE_user_created.log
+terraform output kke_iam_user_name
+Expected:
+
+text
+KKE iamuser_kirsty has been created successfully!
+"iamuser_kirsty"
+⚠️ If the user already exists from a previous run
+Provisioners only run on create, not on update. If terraform apply reports the IAM user already exists (or it's already in state and no changes are planned), the log file won't be written again. To force the provisioner to run, recreate the resource:
+
+bash
+# If it's in state:
+terraform taint aws_iam_user.iamuser_kirsty
+
+# If it exists in AWS but not in state:
+terraform import aws_iam_user.iamuser_kirsty iamuser_kirsty
+terraform taint aws_iam_user.iamuser_kirsty
+
+terraform apply --auto-approve
+After the apply, check cat /home/bob/terraform/KKE_user_created.log again — the message should now be present.
