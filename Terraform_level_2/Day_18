@@ -1,0 +1,133 @@
+The Nautilus DevOps team has been tasked with setting up an EC2 instance for their application. To ensure the application performs optimally, they also need to create a CloudWatch alarm to monitor the instance's CPU utilization. The alarm should trigger if the CPU utilization exceeds 90% for one consecutive 5-minute period. To send notifications, use the SNS topic named xfusion-sns-topic, which is already created.
+
+Launch EC2 Instance: Create an EC2 instance named xfusion-ec2 using any appropriate Ubuntu AMI (you can use AMI ami-0c02fb55956c7d316).
+
+Create CloudWatch Alarm: Create a CloudWatch alarm named xfusion-alarm with the following specifications:
+
+Statistic: Average
+Metric: CPU Utilization
+Threshold: >= 90% for 1 consecutive 5-minute period
+Alarm Actions: Send a notification to the xfusion-sns-topic SNS topic.
+Update the main.tf file (do not create a separate .tf file) to create a EC2 Instance and CloudWatch Alarm.
+
+Create an outputs.tf file to output the following values:
+
+KKE_instance_name for the EC2 instance name.
+KKE_alarm_name for the CloudWatch alarm name.
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration. 
+
+main.tf:resource "aws_sns_topic" "sns_topic" {
+  name = "xfusion-sns-topic"
+}
+prover.tf:
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+      version = "5.91.0"
+    }
+  }
+}
+
+provider "aws" {
+  region                      = "us-east-1"
+  skip_credentials_validation = true
+  skip_requesting_account_id  = true
+  s3_use_path_style = true
+
+endpoints {
+    ec2            = "http://aws:4566"
+    apigateway     = "http://aws:4566"
+    cloudformation = "http://aws:4566"
+    cloudwatch     = "http://aws:4566"
+    dynamodb       = "http://aws:4566"
+    es             = "http://aws:4566"
+    firehose       = "http://aws:4566"
+    iam            = "http://aws:4566"
+    kinesis        = "http://aws:4566"
+    lambda         = "http://aws:4566"
+    route53        = "http://aws:4566"
+    redshift       = "http://aws:4566"
+    s3             = "http://aws:4566"
+    secretsmanager = "http://aws:4566"
+    ses            = "http://aws:4566"
+    sns            = "http://aws:4566"
+    sqs            = "http://aws:4566"
+    ssm            = "http://aws:4566"
+    stepfunctions  = "http://aws:4566"
+    sts            = "http://aws:4566"
+    rds            = "http://aws:4566"
+  }
+}
+
+SOLUTION
+Update main.tf by keeping the existing SNS topic resource and adding the EC2 instance and CloudWatch alarm. Then update outputs.tf.
+
+main.tf
+hcl
+resource "aws_sns_topic" "sns_topic" {
+  name = "xfusion-sns-topic"
+}
+
+resource "aws_instance" "xfusion_ec2" {
+  ami           = "ami-0c02fb55956c7d316"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = "xfusion-ec2"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "xfusion_alarm" {
+  alarm_name          = "xfusion-alarm"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "CPUUtilization"
+  namespace           = "AWS/EC2"
+  period              = 300
+  statistic           = "Average"
+  threshold           = 90
+  alarm_description   = "Alarm when EC2 CPU utilization is >= 90% for one 5-minute period"
+
+  dimensions = {
+    InstanceId = aws_instance.xfusion_ec2.id
+  }
+
+  alarm_actions = [
+    aws_sns_topic.sns_topic.arn
+  ]
+}
+outputs.tf
+hcl
+output "KKE_instance_name" {
+  value = aws_instance.xfusion_ec2.tags["Name"]
+}
+
+output "KKE_alarm_name" {
+  value = aws_cloudwatch_metric_alarm.xfusion_alarm.alarm_name
+}
+If outputs.tf already contains outputs from an earlier task, append these two outputs instead of deleting the existing ones.
+
+Then run:
+
+bash
+cd /home/bob/terraform
+terraform fmt
+terraform validate
+terraform plan
+terraform apply -auto-approve
+terraform plan
+The final terraform plan should return:
+
+text
+No changes. Your infrastructure matches the configuration.
+Note: ami-0c02fb55956c7d316 is an Ubuntu AMI in us-east-1, so the configured AWS provider region should be us-east-1 for this AMI ID to work.
+
+
