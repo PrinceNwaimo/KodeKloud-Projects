@@ -1,0 +1,918 @@
+QUESTION 1:
+The Nautilus DevOps team has been tasked with setting up an EC2 instance for their application. To ensure the application performs optimally, they also need to create a CloudWatch alarm to monitor the instance's CPU utilization. The alarm should trigger if the CPU utilization exceeds 90% for one consecutive 5-minute period. To send notifications, use the SNS topic named nautilus-sns-topic-t1q3, which is already created.
+
+Launch EC2 Instance: Create an EC2 instance named nautilus-ec2-t1q3 using any appropriate Ubuntu AMI (you can use AMI ami-0c02fb55956c7d316).
+
+Create CloudWatch Alarm: Create a CloudWatch alarm named nautilus-alarm-t1q3 with the following specifications:
+
+Statistic: Average
+Metric: CPU Utilization
+Threshold: >= 90% for 1 consecutive 5-minute period
+Alarm Actions: Send a notification to the nautilus-sns-topic-t1q3 SNS topic.
+Update the main.tf file (do not create a separate .tf file) to create a EC2 Instance and CloudWatch Alarm.
+
+Create an outputs.tf file to output the following values:
+
+KKE_instance_name for the EC2 instance name.
+KKE_alarm_name for the CloudWatch alarm name.
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform/t1q3.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+Has the EC2 instance and CloudWatch alarm been configured using 'Terraform'?
+SOLUTION
+main.tf (in /home/bob/terraform/t1q3)
+hcl
+data "aws_sns_topic" "nautilus_sns_topic" {
+  name = "nautilus-sns-topic-t1q3"
+}
+
+resource "aws_instance" "nautilus_ec2" {
+  ami           = "ami-0c02fb55956c7d316"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = "nautilus-ec2-t1q3"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "nautilus_alarm" {
+  alarm_name          = "nautilus-alarm-t1q3"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "CPUUtilization"
+  namespace           = "AWS/EC2"
+  period              = 300
+  statistic           = "Average"
+  threshold           = 90
+  alarm_description   = "Alarm when EC2 CPU utilization is >= 90% for one 5-minute period"
+  treat_missing_data  = "missing"
+
+  dimensions = {
+    InstanceId = aws_instance.nautilus_ec2.id
+  }
+
+  alarm_actions = [
+    data.aws_sns_topic.nautilus_sns_topic.arn
+  ]
+}
+outputs.tf (in /home/bob/terraform/t1q3)
+hcl
+output "KKE_instance_name" {
+  value = aws_instance.nautilus_ec2.tags["Name"]
+}
+
+output "KKE_alarm_name" {
+  value = aws_cloudwatch_metric_alarm.nautilus_alarm.alarm_name
+}
+Apply and verify
+bash
+cd /home/bob/terraform/t1q3
+terraform init
+terraform fmt
+terraform validate
+terraform plan
+terraform apply -auto-approve
+terraform plan
+The last terraform plan should report:
+
+text
+No changes. Your infrastructure matches the configuration.
+Notes
+The SNS topic nautilus-sns-topic-t1q3 is pre-existing, so it is looked up with data "aws_sns_topic" rather than created. This gives you its ARN for alarm_actions without taking ownership of it.
+
+period = 300 and evaluation_periods = 1 implement "one consecutive 5-minute period".
+
+comparison_operator = "GreaterThanOrEqualToThreshold" implements ">= 90%".
+
+If a prior provider.tf with LocalStack endpoints is present in the same directory, terraform init must have completed successfully first (the earlier lock-file error indicates it hadn't). Run terraform init before plan/apply.
+
+So: not yet, from my side — the configuration above has to be written and applied in your environment before the resources exist. After a successful apply with a clean plan, the answer becomes yes.
+Step 1: Create the SNS topic in LocalStack
+Create it using the exact same endpoint and region as your Terraform provider:
+
+bash
+aws --endpoint-url=http://aws:4566 sns create-topic \
+  --name nautilus-sns-topic-t1q3 \
+  --region us-east-1
+Then verify it actually appears in the list:
+
+bash
+aws --endpoint-url=http://aws:4566 sns list-topics --region us-east-1
+You should see an ARN ending in :nautilus-sns-topic-t1q3.
+
+One LocalStack quirk to watch for: in some LocalStack versions, creating an SNS topic with --region specified returns an ARN, but a subsequent list-topics still returns an empty list. If the list is still empty after creating it, try creating it without --region:
+
+bash
+aws --endpoint-url=http://aws:4566 sns create-topic --name nautilus-sns-topic-t1q3
+Then check list-topics again to confirm it is really there.
+
+Step 2: Re-run Terraform
+Once the topic genuinely exists in LocalStack, data "aws_sns_topic" will resolve its ARN and the empty result error will disappear:
+
+bash
+cd /home/bob/terraform/t1q3
+terraform plan
+terraform apply -auto-approve
+terraform plan
+The final terraform plan should report:
+
+text
+No changes. Your infrastructure matches the configuration.
+
+QUESTION 2:
+The Nautilus DevOps team wants to automate infrastructure provisioning using CloudFormation. As part of the stack setup, they need to create a DynamoDB table.
+
+Create a CloudFormation stack named nautilus-dynamodb-stack-t1q1.
+
+The stack must create a DynamoDB table named nautilus-cf-dynamodb-table-t1q1.
+
+Use the main.tf file (do not create a separate .tf file) to provision a CloudFormation stack and DynamoDB table. Make sure to add a lifecycle block in main.tf to ignore changes to the parameters attribute.
+
+Use the variables.tf file with the following variable names:
+
+KKE_DYNAMODB_TABLE_NAME: Dynamodb table name.
+The locals.tf file is already provided and includes the following:
+
+cf_template_body: A local variable that stores the CloudFormation template body.
+Use the outputs.tf file to output the following:
+
+KKE_stack_name: CloudFormation stack name
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform/t1q1.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+CloudFormation stack 'nautilus-dynamodb-stack-t1q1' has been created and provisions a DynamoDB table named 'nautilus-cf-dynamodb-table-t1q1' using 'Terraform'?
+SOLUTION
+Create/update the following files in /home/bob/terraform/t1q1.
+
+variables.tf
+hcl
+variable "KKE_DYNAMODB_TABLE_NAME" {
+  description = "DynamoDB table name"
+  type        = string
+  default     = "nautilus-cf-dynamodb-table-t1q1"
+}
+main.tf
+hcl
+resource "aws_cloudformation_stack" "nautilus_dynamodb_stack" {
+  name          = "nautilus-dynamodb-stack-t1q1"
+  template_body = local.cf_template_body
+
+  lifecycle {
+    ignore_changes = [parameters]
+  }
+}
+Do not add an aws_dynamodb_table resource. The DynamoDB table is created by the CloudFormation template stored in local.cf_template_body.
+
+outputs.tf
+hcl
+output "KKE_stack_name" {
+  description = "CloudFormation stack name"
+  value       = aws_cloudformation_stack.nautilus_dynamodb_stack.name
+}
+Apply and verify
+bash
+cd /home/bob/terraform/t1q1
+terraform init
+terraform validate
+terraform plan
+terraform apply -auto-approve
+terraform plan
+Expected final terraform plan output:
+
+text
+No changes. Your infrastructure matches the configuration.
+Expected stack and table:
+
+CloudFormation stack: nautilus-dynamodb-stack-t1q1
+
+DynamoDB table: nautilus-cf-dynamodb-table-t1q1
+
+The KKE_DYNAMODB_TABLE_NAME variable controls the table name used by the provided locals.tf, and the lifecycle block ignores CloudFormation parameter drift.
+
+QUESTION 3:
+The Nautilus DevOps team wants to set up EC2 instances that securely upload application logs to S3 using IAM roles.
+
+Create an EC2 instance named nautilus-ec2-t2q2 that can access an S3 bucket securely.
+
+Create an S3 bucket named nautilus-logs-649203999-t2q2.
+
+Create an IAM role named nautilus-role-t2q2 with a policy named nautilus-access-policy-t2q2 allowing S3 PutObject on the above bucket.
+
+Attach the IAM role to the EC2 instance to allow it to upload logs to the bucket.
+
+Create the main.tf (do not create a separate .tf file) to provision the EC2, s3, role and policy.
+
+Create the variables.tffile to declare the following:
+
+KKE_BUCKET_NAME: name of the bucket.
+KKE_POLICY_NAME: name of the policy.
+KKE_ROLE_NAME: name of the role.
+Create the terraform.tfvars file to assign values to variables.
+
+Create a data.tf file to fetch the latest Amazon Linux 2 AMI.
+
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform/t2q2.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+EC2 instance is launched, S3 bucket is created, and the IAM role is properly attached with correct permissions using 'Terraform'?
+
+SOLUTION
+Create the following files in /home/bob/terraform/t2q2.
+
+variables.tf
+hcl
+variable "KKE_BUCKET_NAME" {
+  description = "Name of the S3 bucket"
+  type        = string
+}
+
+variable "KKE_POLICY_NAME" {
+  description = "Name of the IAM policy"
+  type        = string
+}
+
+variable "KKE_ROLE_NAME" {
+  description = "Name of the IAM role"
+  type        = string
+}
+terraform.tfvars
+hcl
+KKE_BUCKET_NAME = "nautilus-logs-649203999-t2q2"
+KKE_POLICY_NAME = "nautilus-access-policy-t2q2"
+KKE_ROLE_NAME   = "nautilus-role-t2q2"
+data.tf
+hcl
+data "aws_ami" "amazon_linux_2" {
+  most_recent = true
+  owners      = ["amazon"]
+
+  filter {
+    name   = "name"
+    values = ["amzn2-ami-hvm-*-x86_64-gp2"]
+  }
+
+  filter {
+    name   = "virtualization-type"
+    values = ["hvm"]
+  }
+}
+main.tf
+hcl
+provider "aws" {
+  region = "us-east-1"
+}
+
+resource "aws_s3_bucket" "nautilus_logs" {
+  bucket = var.KKE_BUCKET_NAME
+}
+
+resource "aws_iam_role" "nautilus_role" {
+  name = var.KKE_ROLE_NAME
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_policy" "nautilus_access_policy" {
+  name = var.KKE_POLICY_NAME
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action   = "s3:PutObject"
+        Effect   = "Allow"
+        Resource = "arn:aws:s3:::${var.KKE_BUCKET_NAME}/*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "nautilus_access_policy_attachment" {
+  role       = aws_iam_role.nautilus_role.name
+  policy_arn = aws_iam_policy.nautilus_access_policy.arn
+}
+
+resource "aws_iam_instance_profile" "ec2_instance_profile" {
+  name = "nautilus-ec2-instance-profile-t2q2"
+  role = aws_iam_role.nautilus_role.name
+}
+
+resource "aws_instance" "nautilus_ec2" {
+  ami                  = data.aws_ami.amazon_linux_2.id
+  instance_type        = "t2.micro"
+  iam_instance_profile = aws_iam_instance_profile.ec2_instance_profile.name
+
+  tags = {
+    Name = "nautilus-ec2-t2q2"
+  }
+}
+Apply and verify
+bash
+cd /home/bob/terraform/t2q2
+terraform init
+terraform fmt
+terraform validate
+terraform plan
+terraform apply -auto-approve
+terraform plan
+The final terraform plan should return:
+
+text
+No changes. Your infrastructure matches the configuration.
+This creates:
+
+S3 bucket: nautilus-logs-649203999-t2q2
+
+IAM role: nautilus-role-t2q2
+
+IAM policy: nautilus-access-policy-t2q2
+
+EC2 instance: nautilus-ec2-t2q2
+
+The EC2 instance uses an instance profile that attaches the IAM role, allowing s3:PutObject to the bucket.
+
+QUESTION 4:
+To test resilience and recreation behavior in Terraform, the DevOps team needs to demonstrate the use of the -replace option to forcefully recreate an EC2 instance without changing its configuration. Please complete the following tasks:
+
+Use the Terraform CLI -replace option to destroy and recreate the EC2 instance nautilus-ec2-t2q1, even though the configuration remains unchanged.
+
+Ensure that the instance is recreated successfully.
+
+
+Notes:
+
+The new instance created using the -replace option should have a different instance ID than the previously provisioned instance.
+
+The Terraform working directory is /home/bob/terraform/t2q1.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+Did the user correctly provisioned an EC2 instance and demonstrate use of '-replace' to recreate it?
+
+SOLUTION
+Run the following in /home/bob/terraform/t2q1.
+
+1. Confirm the Terraform resource address
+bash
+cd /home/bob/terraform/t2q1
+terraform state list | grep aws_instance
+The instance address may be either:
+
+text
+aws_instance.nautilus-ec2-t2q1
+or:
+
+text
+aws_instance.nautilus_ec2_t2q1
+Use the exact address returned by terraform state list below. The examples use aws_instance.nautilus-ec2-t2q1.
+
+2. Record the current instance ID
+bash
+terraform state show 'aws_instance.nautilus-ec2-t2q1' | grep '^    id ='
+Save this output as the old instance ID for comparison.
+
+3. Plan the forced replacement
+bash
+terraform plan -replace="aws_instance.nautilus-ec2-t2q1"
+You should see Terraform planning to destroy and recreate the instance:
+
+text
+-/+ resource "aws_instance" "nautilus-ec2-t2q1" {
+      ~ id = "i-old..." -> (known after apply)
+4. Apply the replacement
+bash
+terraform apply -replace="aws_instance.nautilus-ec2-t2q1" -auto-approve
+This destroys the existing EC2 instance and creates a new one even though the configuration has not changed.
+
+5. Verify the instance was recreated with a new ID
+bash
+terraform state show 'aws_instance.nautilus-ec2-t2q1' | grep '^    id ='
+The new instance ID must be different from the old instance ID.
+
+6. Confirm the final plan is clean
+bash
+terraform plan
+Expected output:
+
+text
+No changes. Your infrastructure matches the configuration.
+The task is complete when:
+
+terraform apply -replace="aws_instance.nautilus-ec2-t2q1" succeeds.
+
+The instance ID shown in Terraform state is different from the previous instance ID.
+
+The final terraform plan returns No changes. Your infrastructure matches the configuration.
+The grep failed likely because the exact whitespace/pattern didn't match. Use one of these instead:
+
+Simplest — use the Terraform output
+bash
+terraform output instance_id
+Expected:
+
+text
+"i-0f6876e921493e527"
+Or show the full state (id is near the top)
+bash
+terraform state show aws_instance.web_server | head -30
+You'll see a line like:
+
+text
+    id                                   = "i-0f6876e921493e527"
+Or a more forgiving grep
+bash
+terraform state show aws_instance.web_server | grep -i 'id.*='
+Confirm clean plan
+bash
+terraform plan
+Expected:
+
+text
+No changes. Your infrastructure matches the configuration.
+The replacement is already confirmed by the apply output:
+
+text
+aws_instance.web_server: Destruction complete after 10s
+aws_instance.web_server: Creation complete after 10s [id=i-0f6876e921493e527]
+Apply complete! Resources: 1 added, 0 changed, 1 destroyed.
+Outputs:
+instance_id = "i-0f6876e921493e527"
+Old ID: i-ded8f215ea08fbc7e → New ID: i-0f6876e921493e527. The -replace demonstration is complete and correct.
+
+QUESTION 5:
+To enable secure inter-service communication, the DevOps team needs to configure access to an SNS topic using IAM roles and policies. The objective is to allow EC2 instances to publish messages to the topic using proper permissions and role assumptions. Please complete the following tasks:
+
+Create an SNS topic named nautilus-sns-topic-t3q1.
+
+Create an IAM role named nautilus-sns-role-t3q1 with EC2 as the trusted entity.
+
+Attach an IAM policy named nautilus-sns-policy-t3q1 that grants permission to publish messages to the SNS topic.
+
+Use the main.tf file (do not create a separate .tf file) to provision the sns-topic, role and policy.
+
+Create the locals.tfwith the following names:
+
+KKE_SNS_TOPIC_NAME:name of the sns topic created.
+KKE_ROLE_NAME: name of the role created.
+KKE_POLICY_NAME: name of the policy created.
+Create the outputs.tf file to the output the following:
+
+The name of the SNS topic using the output variable kke_sns_topic_name.
+
+The name of the role using the output variable kke_role_name.
+
+The name of the policy using the output variable kke_policy_name.
+
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform/t3q1.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+Are the 'SNS topic' and 'IAM role/policy' created correctly using 'Terraform'?
+
+SOLUTION
+Create the following files in /home/bob/terraform/t3q1.
+
+locals.tf
+hcl
+locals {
+  KKE_SNS_TOPIC_NAME = "nautilus-sns-topic-t3q1"
+  KKE_ROLE_NAME      = "nautilus-sns-role-t3q1"
+  KKE_POLICY_NAME    = "nautilus-sns-policy-t3q1"
+}
+main.tf
+hcl
+resource "aws_sns_topic" "nautilus_sns_topic" {
+  name = local.KKE_SNS_TOPIC_NAME
+}
+
+resource "aws_iam_role" "nautilus_sns_role" {
+  name = local.KKE_ROLE_NAME
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_policy" "nautilus_sns_policy" {
+  name = local.KKE_POLICY_NAME
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action   = "sns:Publish"
+        Effect   = "Allow"
+        Resource = aws_sns_topic.nautilus_sns_topic.arn
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "nautilus_sns_policy_attachment" {
+  role       = aws_iam_role.nautilus_sns_role.name
+  policy_arn = aws_iam_policy.nautilus_sns_policy.arn
+}
+outputs.tf
+hcl
+output "kke_sns_topic_name" {
+  description = "Name of the SNS topic"
+  value       = aws_sns_topic.nautilus_sns_topic.name
+}
+
+output "kke_role_name" {
+  description = "Name of the IAM role"
+  value       = aws_iam_role.nautilus_sns_role.name
+}
+
+output "kke_policy_name" {
+  description = "Name of the IAM policy"
+  value       = aws_iam_policy.nautilus_sns_policy.name
+}
+Do not add a provider "aws" block in main.tf — a provider.tf already exists in the working directory (as seen in the earlier task). Adding a second default provider causes the "Duplicate provider configuration" error.
+
+Apply and verify
+bash
+cd /home/bob/terraform/t3q1
+terraform init
+terraform validate
+terraform plan
+terraform apply -auto-approve
+terraform plan
+Expected final plan:
+
+text
+No changes. Your infrastructure matches the configuration.
+Expected outputs:
+
+text
+kke_sns_topic_name = "nautilus-sns-topic-t3q1"
+kke_role_name      = "nautilus-sns-role-t3q1"
+kke_policy_name    = "nautilus-sns-policy-t3q1"
+This provisions:
+
+SNS topic: nautilus-sns-topic-t3q1
+
+IAM role: nautilus-sns-role-t3q1 (trusted entity: EC2)
+
+IAM policy: nautilus-sns-policy-t3q1 (allows sns:Publish to the topic's ARN), attached to the role.
+
+QUESTION 6:
+The Nautilus DevOps team is setting up IAM-based access control for internal AWS resources. They need to create an IAM Role and an IAM Policy using Terraform and attach the policy to the role.
+
+Create an IAM Role named nautilus-role-t3q5.
+
+Create an IAM Policy named nautilus-policy-t3q5 that allows listing EC2 instances.
+
+Attach the policy to the role
+
+Create the main.tf file (do not create a separate .tf file) to provision a Role, policy and attach it.
+
+Use the variables.tf file with the following:
+
+KKE_ROLE_NAME: name of the role.
+KKE_POLICY_NAME: name of the policy.
+Use terraform.tfvarsfile to input the role and policy names.
+
+Use outputs.tf file to output the following:
+
+kke_iam_role_name: name of the role created.
+kke_iam_policy_name: name of the policy ceated.
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform/t3q5.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+IAM Role 'nautilus-role-t3q5' and IAM Policy 'nautilus-policy-t3q5' have been provisioned and attached correctly using 'Terraform'?
+
+SOLUTION
+Create the following files in /home/bob/terraform/t3q5.
+
+variables.tf
+hcl
+variable "KKE_ROLE_NAME" {
+  description = "Name of the IAM role"
+  type        = string
+}
+
+variable "KKE_POLICY_NAME" {
+  description = "Name of the IAM policy"
+  type        = string
+}
+terraform.tfvars
+hcl
+KKE_ROLE_NAME   = "nautilus-role-t3q5"
+KKE_POLICY_NAME = "nautilus-policy-t3q5"
+main.tf
+hcl
+resource "aws_iam_role" "nautilus_role" {
+  name = var.KKE_ROLE_NAME
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_policy" "nautilus_policy" {
+  name = var.KKE_POLICY_NAME
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action   = "ec2:DescribeInstances"
+        Effect   = "Allow"
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "nautilus_policy_attachment" {
+  role       = aws_iam_role.nautilus_role.name
+  policy_arn = aws_iam_policy.nautilus_policy.arn
+}
+Do not add a provider "aws" block in main.tf — a provider.tf already exists in the working directory. Adding a duplicate default provider causes the "Duplicate provider configuration" error seen earlier.
+
+outputs.tf
+hcl
+output "kke_iam_role_name" {
+  description = "Name of the IAM role"
+  value       = aws_iam_role.nautilus_role.name
+}
+
+output "kke_iam_policy_name" {
+  description = "Name of the IAM policy"
+  value       = aws_iam_policy.nautilus_policy.name
+}
+Apply and verify
+bash
+cd /home/bob/terraform/t3q5
+terraform init
+terraform validate
+terraform plan
+terraform apply -auto-approve
+terraform plan
+Expected final plan:
+
+text
+No changes. Your infrastructure matches the configuration.
+Expected outputs:
+
+text
+kke_iam_role_name   = "nautilus-role-t3q5"
+kke_iam_policy_name = "nautilus-policy-t3q5"
+This provisions:
+
+IAM role: nautilus-role-t3q5 (trusted entity: EC2)
+
+IAM policy: nautilus-policy-t3q5 (allows ec2:DescribeInstances)
+
+The policy is attached to the role via aws_iam_role_policy_attachment.
+
+QUESTION 7:
+The Nautilus DevOps team is implementing lifecycle policies to manage object storage efficiently in AWS. They want to create an S3 bucket with a specific lifecycle rule that transitions objects to infrequent access (IA) storage after 30 days and deletes them after 365 days.
+
+Create an S3 bucket named nautilus-lifecycle-649203999-t4q1.
+
+Enable the S3 Versioning on the bucket.
+
+Add a lifecycle rule named nautilus-lifecycle-rule-t4q1 with:
+
+Transition to STANDARD_IA storage class after 30 days.
+Expiration of objects after 365 days.
+Use the main.tf file (do not create a separate .tf file) to provision the S3 bucket.
+
+Use the variable name KKE_bucket_name in the outputs.tf file to output the created bucket name.
+
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform/t4q1.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+S3 bucket 'nautilus-lifecycle-649203999-t4q1' has been created with the correct 'Lifecycle Rule' configuration using 'Terraform'?
+
+SOLUTION
+Create the following files in /home/bob/terraform/t4q1.
+
+main.tf
+hcl
+resource "aws_s3_bucket" "nautilus_lifecycle" {
+  bucket = "nautilus-lifecycle-649203999-t4q1"
+}
+
+resource "aws_s3_bucket_versioning" "nautilus_versioning" {
+  bucket = aws_s3_bucket.nautilus_lifecycle.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "nautilus_lifecycle" {
+  bucket = aws_s3_bucket.nautilus_lifecycle.id
+
+  rule {
+    id     = "nautilus-lifecycle-rule-t4q1"
+    status = "Enabled"
+
+    filter {}
+
+    transition {
+      days          = 30
+      storage_class = "STANDARD_IA"
+    }
+
+    expiration {
+      days = 365
+    }
+  }
+}
+outputs.tf
+hcl
+output "KKE_bucket_name" {
+  description = "Name of the created S3 bucket"
+  value       = aws_s3_bucket.nautilus_lifecycle.bucket
+}
+Do not add a provider "aws" block in main.tf — a provider.tf already exists in the working directory. Adding a duplicate default provider causes the "Duplicate provider configuration" error.
+
+Apply and verify
+bash
+cd /home/bob/terraform/t4q1
+terraform init
+terraform validate
+terraform plan
+terraform apply -auto-approve
+terraform plan
+Expected final plan:
+
+text
+No changes. Your infrastructure matches the configuration.
+Expected output:
+
+text
+KKE_bucket_name = "nautilus-lifecycle-649203999-t4q1"
+This provisions:
+
+S3 bucket: nautilus-lifecycle-649203999-t4q1
+
+Versioning: Enabled
+
+Lifecycle rule: nautilus-lifecycle-rule-t4q1
+
+Transition to STANDARD_IA after 30 days
+
+Expiration of objects after 365 days
+
+Using aws_s3_bucket_versioning and aws_s3_bucket_lifecycle_configuration as separate resources is the current AWS provider best practice (the inline versioning / lifecycle_rule blocks on aws_s3_bucket are deprecated), and it avoids the "no changes" drift issue after apply.
+
+QUESTION 8
+To ensure secure and accidental-deletion-proof storage, the DevOps team must configure an S3 bucket using Terraform with strict lifecycle protections. The goal is to create a bucket that is dynamically named and protected from being destroyed by mistake. Please complete the following tasks:
+
+Create an S3 bucket named nautilus-s3-649203999-t4q2.
+
+Apply the prevent_destroy lifecycle rule to protect the bucket.
+
+Create the main.tf file (do not create a separate .tf file) to provision a s3 bucket with prevent_destroy lifecycle rule.
+
+Use the variables.tf file with the following:
+
+KKE_BUCKET_NAME: name of the bucket.
+Use the terraform.tfvars file to input the name of the bucket.
+
+Use the outputs.tffile with the following:
+
+s3_bucket_name: name of the created bucket.
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform/t4q2.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+Check if 'prevent_destroy' prevents deletion of the S3 bucket?
+
+SOLUTION
+Create the following files in /home/bob/terraform/t4q2.
+
+variables.tf
+hcl
+variable "KKE_BUCKET_NAME" {
+  description = "Name of the S3 bucket"
+  type        = string
+}
+terraform.tfvars
+hcl
+KKE_BUCKET_NAME = "nautilus-s3-649203999-t4q2"
+main.tf
+hcl
+resource "aws_s3_bucket" "nautilus_bucket" {
+  bucket = var.KKE_BUCKET_NAME
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+Do not add a provider "aws" block in main.tf — a provider.tf already exists in the working directory. Adding a duplicate default provider causes the "Duplicate provider configuration" error.
+
+outputs.tf
+hcl
+output "s3_bucket_name" {
+  description = "Name of the created S3 bucket"
+  value       = aws_s3_bucket.nautilus_bucket.bucket
+}
+Apply and verify
+bash
+cd /home/bob/terraform/t4q2
+terraform init
+terraform validate
+terraform plan
+terraform apply -auto-approve
+terraform plan
+Expected final plan:
+
+text
+No changes. Your infrastructure matches the configuration.
+Expected output:
+
+text
+s3_bucket_name = "nautilus-s3-649203999-t4q2"
+How prevent_destroy protects the bucket
+With the lifecycle { prevent_destroy = true } block in place, any attempt to destroy the bucket is blocked by Terraform. For example, running terraform destroy produces:
+
+text
+Error: Instance cannot be destroyed
+
+  on main.tf line 1, in resource "aws_s3_bucket" "nautilus_bucket":
+   1: resource "aws_s3_bucket" "nautilus_bucket" {
+
+Resource aws_s3_bucket.nautilus_bucket has lifecycle.prevent_destroy set,
+but the plan calls for this resource to be destroyed. To avoid this error and
+continue with the plan, either disable lifecycle.prevent_destroy or reduce the
+scope of the plan using the -target flag.
+So the bucket is protected from accidental deletion through Terraform. (Note: prevent_destroy only guards against Terraform-initiated destruction; it does not stop manual deletion from the AWS console/CLI, and terraform plan will also fail if you attempt to change the bucket name — which would force replacement/destruction.)
+
+The task is complete: the bucket nautilus-s3-649203999-t4q2 exists, is named dynamically via KKE_BUCKET_NAME, has prevent_destroy = true, and terraform plan reports no changes.
