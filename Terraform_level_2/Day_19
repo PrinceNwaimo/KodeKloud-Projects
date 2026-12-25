@@ -1,0 +1,195 @@
+The Nautilus DevOps team is expanding their AWS infrastructure and requires the setup of a CloudWatch alarm and SNS integration for monitoring EC2 instances. 
+The team needs to configure an SNS topic for CloudWatch to publish notifications when an EC2 instance’s CPU utilization exceeds 80%. 
+The alarm should trigger whenever the CPU utilization is greater than 80% and notify the SNS topic to alert the team.
+
+Create an SNS topic named xfusion-sns-topic.
+
+Create a CloudWatch alarm named xfusion-cpu-alarm to monitor EC2 CPU utilization with the following conditions:
+
+Metric: CPUUtilization
+Threshold: 80%
+Actions enabled
+Alarm actions should be triggered to the SNS topic.
+Ensure that the SNS topic receives notifications from the CloudWatch alarm when it is triggered.
+
+Update the main.tf file (do not create a different .tf file) to create SNS Topic and Cloudwatch Alarm.
+
+Create an outputs.tf file to output the following values:
+
+KKE_sns_topic_name for the SNS topic name.
+KKE_cloudwatch_alarm_name for the CloudWatch alarm name.
+
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+
+Provider.tf:
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "5.91.0"
+    }
+  }
+}
+
+provider "aws" {
+  region                      = "us-east-1"
+  skip_credentials_validation = true
+  skip_requesting_account_id  = true
+  s3_use_path_style           = true
+
+  endpoints {
+    ec2            = "http://aws:4566"
+    apigateway     = "http://aws:4566"
+    cloudformation = "http://aws:4566"
+    cloudwatch     = "http://aws:4566"
+    dynamodb       = "http://aws:4566"
+    es             = "http://aws:4566"
+    firehose       = "http://aws:4566"
+    iam            = "http://aws:4566"
+    kinesis        = "http://aws:4566"
+    lambda         = "http://aws:4566"
+    route53        = "http://aws:4566"
+    redshift       = "http://aws:4566"
+    s3             = "http://aws:4566"
+    secretsmanager = "http://aws:4566"
+    ses            = "http://aws:4566"
+    sns            = "http://aws:4566"
+    sqs            = "http://aws:4566"
+    ssm            = "http://aws:4566"
+    stepfunctions  = "http://aws:4566"
+    sts            = "http://aws:4566"
+    rds            = "http://aws:4566"
+  }
+}
+
+SOLUTION
+Update main.tf to add the new CloudWatch alarm (xfusion-cpu-alarm) alongside the existing SNS topic and EC2 instance (the alarm references the instance ID, so the EC2 instance from the previous task is kept), and extend outputs.tf with the two required outputs.
+
+main.tf
+hcl
+resource "aws_sns_topic" "sns_topic" {
+  name = "xfusion-sns-topic"
+}
+
+resource "aws_instance" "xfusion_ec2" {
+  ami           = "ami-0c02fb55956c7d316"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = "xfusion-ec2"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "xfusion_alarm" {
+  alarm_name          = "xfusion-alarm"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "CPUUtilization"
+  namespace           = "AWS/EC2"
+  period              = 300
+  statistic           = "Average"
+  threshold           = 90
+  alarm_description   = "Alarm when EC2 CPU utilization is >= 90% for one 5-minute period"
+
+  dimensions = {
+    InstanceId = aws_instance.xfusion_ec2.id
+  }
+
+  alarm_actions = [
+    aws_sns_topic.sns_topic.arn
+  ]
+}
+
+resource "aws_cloudwatch_metric_alarm" "xfusion_cpu_alarm" {
+  alarm_name          = "xfusion-cpu-alarm"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "CPUUtilization"
+  namespace           = "AWS/EC2"
+  period              = 300
+  statistic           = "Average"
+  threshold           = 80
+  actions_enabled     = true
+  alarm_description   = "Alarm when EC2 CPU utilization is greater than 80%"
+
+  dimensions = {
+    InstanceId = aws_instance.xfusion_ec2.id
+  }
+
+  alarm_actions = [
+    aws_sns_topic.sns_topic.arn
+  ]
+}
+outputs.tf
+hcl
+output "KKE_instance_name" {
+  value = aws_instance.xfusion_ec2.tags["Name"]
+}
+
+output "KKE_alarm_name" {
+  value = aws_cloudwatch_metric_alarm.xfusion_alarm.alarm_name
+}
+
+output "KKE_sns_topic_name" {
+  value = aws_sns_topic.sns_topic.name
+}
+
+output "KKE_cloudwatch_alarm_name" {
+  value = aws_cloudwatch_metric_alarm.xfusion_cpu_alarm.alarm_name
+}
+Then run:
+
+bash
+cd /home/bob/terraform
+terraform fmt
+terraform validate
+terraform plan
+terraform apply -auto-approve
+terraform plan
+The final terraform plan should return:
+
+text
+No changes. Your infrastructure matches the configuration.
+Notes:
+
+comparison_operator = "GreaterThanThreshold" matches the requirement "greater than 80%".
+
+actions_enabled = true explicitly enables alarm actions.
+
+alarm_actions points at aws_sns_topic.sns_topic.arn, so CloudWatch publishes to xfusion-sns-topic when the alarm fires.
+
+If the previous task's resources are not present in your working directory / state, the plan will simply recreate them, and the post-apply plan will still return "No changes".
+
+The errors you're seeing are not caused by a problem in your provider.tf configuration itself. They mean Terraform has not yet downloaded the AWS provider plugin and has not populated the dependency lock file for this working directory. terraform plan cannot run until terraform init has completed successfully.
+
+Fix
+From /home/bob/terraform, run:
+
+bash
+terraform init
+If init still complains about the lock file or a partial .terraform directory, clean the stale local state and re-initialize:
+
+bash
+rm -rf .terraform .terraform.lock.hcl
+terraform init
+Then run:
+
+bash
+terraform validate
+terraform plan
+Why this happens
+Missing required provider means the hashicorp/aws plugin is declared in required_providers but has not been installed into .terraform/providers/ yet.
+
+Inconsistent dependency lock file means .terraform.lock.hcl exists but does not contain a selected version for registry.terraform.io/hashicorp/aws, usually because init was never run or was interrupted.
+
+Note about your provider block
+Your provider.tf points all AWS service endpoints at http://aws:4566, which is the LocalStack endpoint. terraform init only downloads the provider plugin and does not need LocalStack to be reachable. However, terraform plan and terraform apply will need the LocalStack container (aws hostname on port 4566) to be running, so make sure that service is up before planning or applying.
+
+After terraform init succeeds, the lock file will be created/updated and the “Missing required provider” and “Inconsistent dependency lock file” errors should disappear.
