@@ -1,0 +1,143 @@
+The Nautilus DevOps team wants to automate infrastructure provisioning using CloudFormation. As part of the stack setup, they need to create a DynamoDB table.
+
+Create a CloudFormation stack named devops-dynamodb-stack.
+
+The stack must create a DynamoDB table named devops-cf-dynamodb-table.
+
+Use the main.tf file (do not create a separate .tf file) to provision a CloudFormation stack and DynamoDB table. Make sure to add a lifecycle block in main.tf to ignore changes to the parameters attribute.
+
+Use the variables.tf file with the following variable names:
+
+KKE_DYNAMODB_TABLE_NAME: Dynamodb table name.
+The locals.tf file is already provided and includes the following:
+
+cf_template_body: A local variable that stores the CloudFormation template body.
+Use the outputs.tf file to output the following:
+
+KKE_stack_name: CloudFormation stack name
+
+Notes:
+
+The Terraform working directory is /home/bob/terraform.
+
+Right-click under the EXPLORER section in VS Code and select Open in Integrated Terminal to launch the terminal.
+
+Before submitting the task, ensure that terraform plan returns No changes. Your infrastructure matches the configuration.
+locals.tf:
+locals {
+  cf_template_body = <<JSON
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Resources": {
+    "MyDynamoDBTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": "devops-cf-dynamodb-table",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "ID",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "ID",
+            "KeyType": "HASH"
+          }
+        ],
+        "ProvisionedThroughput": {
+          "ReadCapacityUnits": 5,
+          "WriteCapacityUnits": 5
+        }
+      }
+    }
+  }
+}
+JSON
+}
+provider.tf:
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+      version = "5.91.0"
+    }
+  }
+}
+
+provider "aws" {
+  region                      = "us-east-1"
+  skip_credentials_validation = true
+  skip_requesting_account_id  = true
+  s3_use_path_style = true
+
+endpoints {
+    ec2            = "http://aws:4566"
+    apigateway     = "http://aws:4566"
+    cloudformation = "http://aws:4566"
+    cloudwatch     = "http://aws:4566"
+    dynamodb       = "http://aws:4566"
+    es             = "http://aws:4566"
+    firehose       = "http://aws:4566"
+    iam            = "http://aws:4566"
+    kinesis        = "http://aws:4566"
+    lambda         = "http://aws:4566"
+    route53        = "http://aws:4566"
+    redshift       = "http://aws:4566"
+    s3             = "http://aws:4566"
+    secretsmanager = "http://aws:4566"
+    ses            = "http://aws:4566"
+    sns            = "http://aws:4566"
+    sqs            = "http://aws:4566"
+    ssm            = "http://aws:4566"
+    stepfunctions  = "http://aws:4566"
+    sts            = "http://aws:4566"
+    rds            = "http://aws:4566"
+  }
+}
+SOLUTION
+main.tf
+hcl
+resource "aws_cloudformation_stack" "devops_dynamodb_stack" {
+  name          = "devops-dynamodb-stack"
+  template_body = local.cf_template_body
+
+  parameters = {
+    TableName = var.KKE_DYNAMODB_TABLE_NAME
+  }
+
+  lifecycle {
+    ignore_changes = [parameters]
+  }
+}
+variables.tf
+hcl
+variable "KKE_DYNAMODB_TABLE_NAME" {
+  description = "Name of the DynamoDB table created by the CloudFormation stack"
+  type        = string
+  default     = "devops-cf-dynamodb-table"
+}
+outputs.tf
+hcl
+output "KKE_stack_name" {
+  value = aws_cloudformation_stack.devops_dynamodb_stack.name
+}
+Notes
+template_body = local.cf_template_body uses the pre-provided locals.tf value, so no separate .tf file is created.
+
+The lifecycle block with ignore_changes = [parameters] ensures any drift in the parameters attribute is ignored, as required.
+
+The CloudFormation Parameters key TableName must match the parameter name declared in the CF template inside locals.tf. If the template uses a different parameter name (e.g. DynamoDBTableName), update the key in the parameters map to match it.
+
+After editing, run from /home/bob/terraform:
+
+bash
+terraform fmt
+terraform validate
+terraform plan
+terraform apply -auto-approve
+terraform plan
+The final terraform plan should report:
+
+text
+No changes. Your infrastructure matches the configuration.
