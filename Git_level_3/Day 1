@@ -1,0 +1,109 @@
+The Nautilus application development team has been working on a project repository /opt/games.git. This repo is cloned at /usr/src/kodekloudrepos on storage server in Stratos DC. 
+They recently shared the following requirements with the DevOps team:
+There are two branches in this repository, master and feature. 
+One of the developers is working on the feature branch and their work is still in progress, 
+however they want to merge one of the commits from the feature branch to the master branch, the message for the commit that needs to be merged into master is Update info.txt. 
+Accomplish this task for them, also remember to push your changes eventually.
+
+SOLUTION
+Run the following on the storage server (ststor01) as a user with access to the repository, e.g. natasha or root.
+
+bash
+# 1. Connect to storage server
+ssh natasha@ststor01
+
+# 2. Go to the cloned repository
+cd /usr/src/kodekloudrepos
+
+# If that directory itself is not the repo, try the games subdirectory:
+# cd /usr/src/kodekloudrepos/games
+
+# Confirm you are inside the working repo
+git rev-parse --is-inside-work-tree
+If you get a “dubious ownership” error, switch to root and repeat:
+
+bash
+sudo -i
+cd /usr/src/kodekloudrepos
+# or: cd /usr/src/kodekloudrepos/games
+Then cherry-pick the required commit:
+
+bash
+# 3. Make sure you have the latest branch information
+git fetch origin
+
+# 4. Find the commit hash for "Update info.txt"
+git log --oneline --all --grep='^Update info\.txt$'
+
+# Example output:
+# 2b7ca9a Update info.txt
+
+# 5. Switch to master
+git checkout master
+
+# Optional: make sure master is up to date
+git pull origin master
+
+# 6. Cherry-pick only that commit
+git cherry-pick <commit-hash>
+
+# Example:
+# git cherry-pick 2b7ca9a
+
+# 7. Push the updated master branch
+git push origin master
+
+# 8. Verify
+git log --oneline -5
+
+When to Use git cherry-pick
+git cherry-pick copies one specific commit from one branch and applies it onto another branch. You use it when you want just that commit, not the whole branch.
+
+Common scenarios
+1. Backporting a bug fix
+You fixed a bug on develop and need that fix on a release or master branch immediately, without merging all the other in-progress work.
+
+bash
+git checkout release-1.2
+git cherry-pick a1b2c3d
+2. Merging a single commit from an unfinished branch
+Exactly your current task: a developer's feature branch isn't ready, but one commit (Update info.txt) is. You don't want the rest of the WIP, so you cherry-pick only that commit onto master.
+
+3. Applying a hotfix to multiple branches
+A critical fix made on master needs to go to release/2.x and release/1.x as well.
+
+bash
+git checkout release/2.x && git cherry-pick <fix-hash>
+git checkout release/1.x && git cherry-pick <fix-hash>
+4. Pulling a commit from someone else's fork / PR
+A contributor's commit lives on their branch or fork, and you want to grab that specific commit into your branch.
+
+5. Recovering a commit from a deleted or messy branch
+A branch got deleted or is full of unrelated work, but one commit on it is valuable.
+
+6. Re-applying a commit that was lost
+After a bad rebase/reset, a commit is dangling — cherry-pick it from git reflog back onto a branch.
+
+7. Moving a commit to a different branch
+You accidentally committed to the wrong branch; cherry-pick it onto the correct one, then reset the wrong branch.
+
+When not to use it
+When you want the whole branch → use git merge or git rebase.
+
+On long-lived diverged branches → cherry-picking creates duplicate commits (same change, new hash), which causes conflicts and confusing history later.
+
+As a substitute for proper merging in an active shared branch — it breaks the commit lineage.
+
+When the commit depends on earlier commits in its branch — cherry-pick only brings that one commit, so it may not apply cleanly or may reference code that doesn't exist yet. In that case cherry-pick a range (A..B) or merge properly.
+
+Useful variants
+bash
+git cherry-pick <hash>              # single commit
+git cherry-pick <hash1> <hash2>     # multiple commits
+git cherry-pick A..B                # range (excludes A, includes B)
+git cherry-pick -x <hash>           # adds "(cherry picked from ...)" line — good for backports
+git cherry-pick -n <hash>           # apply changes but don't commit yet
+git cherry-pick --continue          # after resolving conflicts
+git cherry-pick --abort             # cancel the operation
+Rule of thumb: use cherry-pick for targeted, one-off commits (hotfixes, backports, single commits from WIP branches) — not as a regular integration strategy.
+Replace <commit-hash> with the hash returned by the git log --grep command. The important command is git cherry-pick, which copies only the Update info.txt commit from feature onto master, then git push origin master to push the change.
