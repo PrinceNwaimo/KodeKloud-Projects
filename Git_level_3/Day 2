@@ -1,0 +1,129 @@
+Max want to push some new changes to one of the repositories but we don't want people to push directly to master branch, since that would be the final version of the code. 
+It should always only have content that has been reviewed and approved. We cannot just allow everyone to directly push to the master branch. So, let's do it the right way as discussed below:
+
+SSH into storage server using user max, password Max_pass123 . There you can find an already cloned repo story-blog under Max user's home.
+Max has written his story about The 🦊 Fox and Grapes 🍇
+Max has already pushed his story to remote git repository hosted on Gitea branch story/fox-and-grapes
+Check the contents of the cloned repository. Confirm that you can see Sarah's story and history of commits by running git log and validate author info, commit message etc.
+
+Max has pushed his story, but his story is still not in the master branch. Let's create a Pull Request(PR) to merge Max's story/fox-and-grapes branch into the master branch
+
+Click on the Gitea UI button on the top bar. You should be able to access the Gitea page.
+
+UI login info:
+
+- Username: max
+
+- Password: Max_pass123
+
+PR title : Added fox-and-grapes story
+
+PR pull from branch: story/fox-and-grapes (source)
+
+PR merge into branch: master (destination)
+
+Before we can add our story to the master branch, it has to be reviewed. So, let's ask tom to review our PR by assigning him as a reviewer
+
+Add tom as reviewer through the Git Portal UI
+
+Go to the newly created PR
+
+Click on Reviewers on the right
+
+Add tom as a reviewer to the PR
+
+Now let's review and approve the PR as user Tom
+
+Login to the portal with the user tom
+
+Logout of Git Portal UI if logged in as max
+UI login info:
+- Username: tom
+- Password: Tom_pass123
+PR title : Added fox-and-grapes story
+Review and approve it (Files Changed tab > Review > Approve), then merge it. The approval must be given before the merge, a comment is not an approval.
+Great stuff!! The story has been merged! 👏
+Note: For these kind of scenarios requiring changes to be done in a web UI, please take screenshots so that you can share it with us for review in case your task is marked incomplete. 
+You may also consider using a screen recording software such as loom.com to record and share your work.
+
+SOLUTION
+Step 1: SSH into the storage server and inspect the repo
+bash
+ssh max@ststor01
+# password: Max_pass123
+
+cd ~/story-blog
+git log --oneline --decorate
+git status
+git branch -a
+Confirm you can see Sarah’s story, commit history, author info, and that Max’s branch story/fox-and-grapes exists.
+
+Step 2: Open Gitea UI and create the Pull Request
+Click the Gitea UI button in the top bar and log in as:
+
+Username: max
+
+Password: Max_pass123
+
+Create a Pull Request with:
+
+PR title: Added fox-and-grapes story
+
+Pull from / source branch: story/fox-and-grapes
+
+Merge into / destination branch: master
+
+Then create the PR.
+
+Step 3: Add Tom as reviewer
+On the newly created PR page:
+
+Find Reviewers on the right side.
+
+Click Reviewers.
+
+Add tom as a reviewer.
+
+Step 4: Log in as Tom and approve the PR
+Log out of Gitea as max, then log in as:
+
+Username: tom
+
+Password: Tom_pass123
+
+Open the PR titled:
+
+Added fox-and-grapes story
+
+Then:
+
+Go to the Files Changed tab.
+
+Click Review.
+
+Select Approve.
+
+Submit the review.
+
+Important: The approval must be given using the Approve option before merging. A normal comment is not an approval.
+
+Step 5: Merge the PR
+After Tom approves, click Merge Pull Request to merge story/fox-and-grapes into master.
+
+Step 6: Verify
+Confirm the PR status is Merged and that the Fox and Grapes story is now present in the master branch.
+
+Screenshots
+For this type of Web UI task, take screenshots of:
+
+The created PR showing source and destination branches.
+
+Tom added as reviewer.
+
+Tom’s approval review.
+
+The merged PR status.
+
+Key flow:
+
+Max creates PR → Tom is added as reviewer → Tom approves → Tom merges the PR.
