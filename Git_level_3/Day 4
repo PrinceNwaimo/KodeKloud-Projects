@@ -1,0 +1,46 @@
+The Nautilus application development team was working on a git repository /usr/src/kodekloudrepos/news present on Storage server in Stratos DC. 
+One of the developers mistakenly created a couple of files under this repository, but now they want to clean this repository without adding/pushing any new files. Find below more details:
+
+Clean the /usr/src/kodekloudrepos/news git repository without adding/pushing any new files, make sure git status is clean.
+
+SOLUTION
+Perform the following on the storage server (ststor01). Run Git with sudo if the repository is owned by root.
+
+1. Go to the repository and check status
+bash
+ssh natasha@ststor01
+
+cd /usr/src/kodekloudrepos/news
+
+sudo git status
+You will likely see untracked files (the mistakenly created files).
+
+2. Remove untracked files
+To delete untracked files and directories:
+
+bash
+sudo git clean -fd
+If there are ignored files that also need to be removed, use:
+
+bash
+sudo git clean -fdx
+-f forces the clean, -d removes untracked directories, and -x also removes ignored files. Since the task says to clean the repository without adding or pushing any new files, do not run git add, git commit, or git push.
+
+3. If there are modified tracked files
+If git status also shows modified tracked files that should be discarded:
+
+bash
+sudo git checkout -- .
+or:
+
+bash
+sudo git restore .
+4. Verify git status is clean
+bash
+sudo git status
+Expected output:
+
+text
+On branch master
+nothing to commit, working tree clean
+Key point: use git clean to remove the mistakenly created untracked files, and do not add, commit, or push anything.
