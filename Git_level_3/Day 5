@@ -1,0 +1,60 @@
+The Nautilus application development team was working on a git repository /usr/src/kodekloudrepos/cluster present on Storage server in Stratos DC. 
+One of the developers stashed some in-progress changes in this repository, but now they want to restore some of the stashed changes. Find below more details to accomplish this task:
+
+Look for the stashed changes under /usr/src/kodekloudrepos/cluster git repository, and restore the stash with stash@{1} identifier. Further, commit and push your changes to the origin.
+
+SOLUTION
+Perform the following on the storage server (ststor01). Use sudo for Git commands if the repository is owned by root.
+
+1. Go to the repository and list stashes
+bash
+ssh natasha@ststor01
+
+cd /usr/src/kodekloudrepos/cluster
+
+sudo git stash list
+You should see something like:
+
+text
+stash@{0}: WIP on master: ...
+stash@{1}: WIP on master: ...
+2. Restore stash@{1}
+Apply the stash to your working tree:
+
+bash
+sudo git stash apply stash@{1}
+git stash apply restores the changes but keeps the stash in the list. If you want to restore it and remove it from the stash list, use pop instead:
+
+bash
+sudo git stash pop stash@{1}
+Either is acceptable for "restore the stash"; apply is safer because it leaves the stash intact.
+
+3. Check the restored changes
+bash
+sudo git status
+sudo git diff
+4. Commit and push the changes
+bash
+sudo git add .
+sudo git commit -m "Restored stashed changes"
+sudo git push origin master
+If the current branch is not master, confirm it first:
+
+bash
+sudo git rev-parse --abbrev-ref HEAD
+and push to that branch instead:
+
+bash
+sudo git push origin <branch-name>
+5. Verify
+bash
+sudo git log --oneline -3
+sudo git status
+Key commands:
+
+bash
+sudo git stash list
+sudo git stash apply stash@{1}
+sudo git add .
+sudo git commit -m "Restored stashed changes"
+sudo git push origin master
