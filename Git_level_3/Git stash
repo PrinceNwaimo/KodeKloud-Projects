@@ -1,0 +1,76 @@
+Why and When to Use git stash
+git stash temporarily shelves uncommitted changes (staged and unstaged) so your working tree becomes clean, letting you switch context without committing half-finished work.
+
+Why use it
+You need a clean working tree to do something else (switch branch, pull, rebase, checkout a hotfix).
+
+You don't want to commit incomplete work just to park it.
+
+You want to move WIP between branches without polluting history with "WIP" commits.
+
+You want to test something quickly (e.g., pull latest master) without losing your current edits.
+
+When to use it — common scenarios
+1. You need to switch branches but have uncommitted work
+bash
+git stash
+git checkout other-branch
+# do work
+git checkout -
+git stash pop
+2. You need to pull/rebase but local changes block it
+bash
+git stash
+git pull --rebase
+git stash pop
+3. Pulling a hotfix while mid-feature
+You're halfway through a feature, but a production bug needs a fix on master:
+
+bash
+git stash
+git checkout master
+git checkout -b hotfix
+# fix, commit, push
+git checkout feature
+git stash pop
+4. You want to test if a change is even needed
+Stash your changes, confirm the bug/behavior exists without them, then restore.
+
+5. Moving WIP to another branch (including a new one)
+bash
+git stash
+git checkout -b new-branch
+git stash pop
+6. Quickly checking someone else's branch
+Park your edits, inspect/test their branch, come back.
+
+7. Saving a "just in case" snapshot before risky operations
+Before a messy merge/reset, git stash gives you a rollback point — though git reflog / a temp branch is often safer for bigger risks.
+
+Useful commands
+bash
+git stash                       # stash tracked changes (staged + unstaged)
+git stash -u                    # also stash untracked files
+git stash -a                    # also stash ignored files
+git stash push -m "msg"         # stash with a description
+git stash list                  # show all stashes (stash@{0}, stash@{1}, ...)
+git stash show -p stash@{1}     # view a stash's diff
+git stash apply stash@{1}       # restore, keep the stash in the list
+git stash pop stash@{1}         # restore and remove it from the list
+git stash drop stash@{1}        # delete a stash
+git stash clear                 # delete all stashes
+Important caveats
+Stash is local — it is not pushed to the remote. It won't follow you to another machine or a teammate.
+
+Stash is a stack — stash@{0} is the newest; indices shift as you push/pop/drop.
+
+Conflicts on pop — if the branch changed since you stashed, pop/apply can conflict and you resolve like a merge.
+
+Not a substitute for commits — for anything long-lived or shared, commit to a branch (even a temp/WIP branch) instead.
+
+Untracked/ignored files are excluded by default — use -u / -a.
+
+Don't stash to move work across machines — use a WIP branch pushed to the remote instead.
+
+Rule of thumb
+Use stash for short-lived, local, temporary parking of work while you switch context. Use a commit on a branch when the work needs to survive longer, be shared, or be reviewed. In your recent task, the developer stashed in-progress changes locally and later restored stash@{1} to continue — a classic stash use case.
